@@ -1,0 +1,6 @@
+{
+  "name": "RuangSync",
+  "description": "Platform SaaS Multi-Tenant Enterprise untuk manajemen ruang rapat, pemesanan real-time, alur persetujuan, check-in, pemeliharaan, laporan utilisasi, dan layar interaktif Meeting Room Display 16:9.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>PRD Meeting Room Management SaaS Platform v1.1</title>
+  <style>
+    :root {
+      --ink: #172033;
+      --ink-soft: #2c3a52;
+      --muted: #5b6577;
+      --line: #e2e8f0;
+      --accent: #1d4ed8;
+      --accent-dark: #13294b;
+      --accent-soft: #eff6ff;
+      --bg: #f1f5f9;
+      --card: #ffffff;
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--ink);
+      font: 15.5px/1.7 "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    header {
+      background: linear-gradient(135deg, #0f172a 0%, #13294b 60%, #1e3a8a 100%);
+      color: #ffffff;
+      padding: 40px 24px 36px;
+      border-bottom: 1px solid rgba(255,255,255,0.1);
+    }
+    .wrap {
+      max-width: 1280px;
+      margin: 0 auto;
+    }
+    .doc-badge {
+      display: inline-block;
+      font-size: 11.5px;
+      font-weight: 600;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      background: rgba(255,255,255,0.14);
+      color: #dbeafe;
+      padding: 4px 10px;
+      border-radius: 999px;
+      margin-bottom: 12px;
+    }
+    header h1 {
+      margin: 0;
+      font-size: 28px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+      color: #ffffff;
+      line-height: 1.25;
+    }
+    header .subtitle {
+      margin: 6px 0 20px;
+      font-size: 16px;
+      color: #cbd5e1;
+    }
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+      background: rgba(255,255,255,0.07);
+      border: 1px solid rgba(255,255,255,0.12);
+      border-radius: 10px;
+      padding: 14px 18px;
+    }
+    .meta-item span {
+      display: block;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: #93c5fd;
+    }
+    .meta-item strong {
+      font-size: 13.5px;
+      font-weight: 600;
+      color: #ffffff;
+    }
+    .layout {
+      max-width: 1280px;
+      margin: 28px auto;
+      padding: 0 24px;
+      display: grid;
+      grid-template-columns: 280px minmax(0, 1fr);
+      gap: 28px;
+      align-items: start;
+    }
+    .toc {
+      position: sticky;
+      top: 20px;
+      max-height: calc(100vh - 40px);
+      overflow-y: auto;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 18px 16px;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+    }
+    .toc-title {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.07em;
+      color: var(--muted);
+      margin-bottom: 10px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--line);
+    }
+    .toc ul {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+    }
+    .toc li {
+      margin: 2px 0;
+    }
+    .toc a {
+      display: block;
+      text-decoration: none;
+      color: var(--ink-soft);
+      font-size: 13px;
+      line-height: 1.4;
+      padding: 4px 8px;
+      border-radius: 6px;
+      transition: background 0.15s, color 0.15s;
+    }
+    .toc a:hover {
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    .toc-h2 a {
+      font-weight: 600;
+      color: var(--ink);
+      margin-top: 4px;
+    }
+    .toc-h3 a {
+      padding-left: 20px;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+    main {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 40px 48px;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+    }
+    main > h2:first-child {
+      margin-top: 0;
+    }
+    h2 {
+      font-size: 21px;
+      font-weight: 700;
+      color: var(--accent-dark);
+      margin: 2.2em 0 0.8em;
+      padding-bottom: 10px;
+      border-bottom: 2px solid var(--line);
+      scroll-margin-top: 20px;
+    }
+    h3 {
+      font-size: 16.5px;
+      font-weight: 650;
+      color: #1e3a8a;
+      margin: 1.6em 0 0.6em;
+      scroll-margin-top: 20px;
+    }
+    p {
+      margin: 0 0 1em;
+      color: var(--ink-soft);
+    }
+    ul, ol {
+      margin: 0 0 1.2em;
+      padding-left: 1.45em;
+      color: var(--ink-soft);
+    }
+    li {
+      margin-bottom: 0.42em;
+    }
+    li strong, p strong {
+      color: var(--ink);
+    }
+    hr {
+      border: 0;
+      border-top: 1px solid var(--line);
+      margin: 2em 0;
+    }
+    code {
+      font-family: "JetBrains Mono", "Fira Code", Consolas, monospace;
+      font-size: 0.87em;
+      background: #f1f5f9;
+      color: #0f172a;
+      border: 1px solid #e2e8f0;
+      padding: 2px 6px;
+      border-radius: 5px;
+    }
+    .table-wrap {
+      width: 100%;
+      overflow-x: auto;
+      margin: 18px 0 24px;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+    }
+    table {
+      border-collapse: collapse;
+      width: 100%;
+      font-size: 14px;
+    }
+    th, td {
+      padding: 11px 14px;
+      text-align: left;
+      vertical-align: top;
+      border-bottom: 1px solid var(--line);
+    }
+    th {
+      background: #f8fafc;
+      color: var(--accent-dark);
+      font-weight: 650;
+      font-size: 13px;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      border-bottom: 2px solid var(--line);
+    }
+    tbody tr:last-child td {
+      border-bottom: 0;
+    }
+    tbody tr:nth-child(even) {
+      background: #fcfdff;
+    }
+    tbody tr:hover {
+      background: #f4f8ff;
+    }
+    .badge {
+      display: inline-block;
+      padding: 2px 9px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .badge-must { background: #dbeafe; color: #1e40af; }
+    .badge-should { background: #e0f2fe; color: #0369a1; }
+    .badge-crit { background: #fee2e2; color: #991b1b; }
+    .badge-high { background: #ffedd5; color: #9a3412; }
+    .badge-med { background: #fef3c7; color: #92400e; }
+    .callout {
+      background: #f8fafc;
+      border-left: 4px solid var(--accent);
+      padding: 13px 16px;
+      border-radius: 0 8px 8px 0;
+      margin: 14px 0 18px;
+      color: var(--ink-soft);
+    }
+    .flow-chain {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      background: #f8fafc;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 14px 16px;
+      margin: 10px 0 18px;
+    }
+    .flow-step {
+      background: #ffffff;
+      border: 1px solid #cbd5e1;
+      color: var(--ink);
+      font-size: 13.5px;
+      font-weight: 500;
+      padding: 5px 11px;
+      border-radius: 7px;
+      box-shadow: 0 1px 2px rgba(15,23,42,0.03);
+    }
+    .flow-arrow {
+      color: var(--accent);
+      font-weight: 700;
+      font-size: 15px;
+    }
+    .doc-end {
+      background: #f8fafc;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      padding: 14px 18px;
+      margin-top: 24px;
+      font-weight: 600;
+      color: var(--accent-dark);
+    }
+    footer {
+      max-width: 1280px;
+      margin: 0 auto;
+      padding: 8px 24px 36px;
+      color: var(--muted);
+      font-size: 13px;
+      text-align: center;
+    }
+    @media (max-width: 960px) {
+      .layout {
+        grid-template-columns: 1fr;
+      }
+      .toc {
+        position: static;
+        max-height: none;
+      }
+      main {
+        padding: 28px 24px;
+      }
+    }
+    @media (max-width: 600px) {
+      header { padding: 28px 16px; }
+      header h1 { font-size: 22px; }
+      .layout { padding: 0 12px; margin: 16px auto; }
+      main { padding: 22px 18px; }
+    }
+    @media print {
+      body { background: #ffffff; font-size: 11pt; }
+      header { background: #ffffff !important; color: #0f172a !important; border-bottom: 2px solid #0f172a; padding: 0 0 16px; }
+      .doc-badge { background: #e2e8f0; color: #0f172a; }
+      header h1 { color: #0f172a; }
+      header .subtitle { color: #334155; }
+      .meta-grid { background: #f8fafc; border-color: #cbd5e1; }
+      .meta-item span { color: #475569; }
+      .meta-item strong { color: #0f172a; }
+      .toc { display: none; }
+      .layout { display: block; max-width: none; padding: 0; margin: 16px 0; }
+      main { border: 0; box-shadow: none; padding: 0; }
+      h2 { page-break-after: avoid; }
+      table, .callout, .flow-chain { page-break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="wrap">
+      <div class="doc-badge">Product Requirements Document (PRD)</div>
+      <h1>Meeting Room Management SaaS Platform</h1>
+      <div class="subtitle">Spesifikasi Kebutuhan Produk &amp; Arsitektur Sistem</div>
+      <div class="meta-grid">
+        <div class="meta-item"><span>Versi Dokumen</span><strong>1.1</strong></div>
+        <div class="meta-item"><span>Status</span><strong>Draft Final (Validasi Bisnis &amp; Dev)</strong></div>
+        <div class="meta-item"><span>Bahasa</span><strong>Bahasa Indonesia</strong></div>
+        <div class="meta-item"><span>Tanggal</span><strong>16 November 2026</strong></div>
+      </div>
+    </div>
+  </header>
+
+  <div class="layout">
+    <nav class="toc" aria-label="Daftar Isi"><div class="toc-title">Daftar Isi</div><ul><li class="toc-h2"><a href="#1-ringkasan-produk">1. Ringkasan Produk</a></li><li class="toc-h2"><a href="#2-latar-belakang-dan-permasalahan">2. Latar Belakang dan Permasalahan</a></li><li class="toc-h2"><a href="#3-visi-tujuan-dan-sasaran">3. Visi, Tujuan, dan Sasaran</a></li><li class="toc-h3"><a href="#31-visi">3.1 Visi</a></li><li class="toc-h3"><a href="#32-tujuan">3.2 Tujuan</a></li><li class="toc-h3"><a href="#33-indikator-keberhasilan">3.3 Indikator Keberhasilan</a></li><li class="toc-h2"><a href="#4-ruang-lingkup-produk">4. Ruang Lingkup Produk</a></li><li class="toc-h3"><a href="#41-in-scope">4.1 In Scope</a></li><li class="toc-h3"><a href="#42-out-of-scope">4.2 Out of Scope</a></li><li class="toc-h2"><a href="#5-model-bisnis-dan-komersial">5. Model Bisnis dan Komersial</a></li><li class="toc-h3"><a href="#51-model-layanan">5.1 Model Layanan</a></li><li class="toc-h3"><a href="#52-ketentuan-enterprise">5.2 Ketentuan Enterprise</a></li><li class="toc-h3"><a href="#53-billing">5.3 Billing</a></li><li class="toc-h2"><a href="#6-tipe-pengguna-dan-hak-akses">6. Tipe Pengguna dan Hak Akses</a></li><li class="toc-h2"><a href="#7-modul-dan-kebutuhan-fungsional">7. Modul dan Kebutuhan Fungsional</a></li><li class="toc-h3"><a href="#71-saas-platform-administration">7.1 SaaS Platform Administration</a></li><li class="toc-h3"><a href="#72-tenant-onboarding">7.2 Tenant Onboarding</a></li><li class="toc-h3"><a href="#73-authentication-dan-account-security">7.3 Authentication dan Account Security</a></li><li class="toc-h3"><a href="#74-tenant-dan-company-settings">7.4 Tenant dan Company Settings</a></li><li class="toc-h3"><a href="#75-user-management">7.5 User Management</a></li><li class="toc-h3"><a href="#76-room-management">7.6 Room Management</a></li><li class="toc-h3"><a href="#77-facility-management">7.7 Facility Management</a></li><li class="toc-h3"><a href="#78-room-availability">7.8 Room Availability</a></li><li class="toc-h3"><a href="#79-booking-management">7.9 Booking Management</a></li><li class="toc-h3"><a href="#710-approval-workflow">7.10 Approval Workflow</a></li><li class="toc-h3"><a href="#711-check-in-dan-check-out">7.11 Check-in dan Check-out</a></li><li class="toc-h3"><a href="#712-maintenance-management">7.12 Maintenance Management</a></li><li class="toc-h3"><a href="#713-notification">7.13 Notification</a></li><li class="toc-h3"><a href="#714-dashboard-dan-reporting">7.14 Dashboard dan Reporting</a></li><li class="toc-h3"><a href="#715-audit-log">7.15 Audit Log</a></li><li class="toc-h3"><a href="#716-meeting-room-display-monitortouchscreen-di-depan-ruangan">7.16 Meeting Room Display (Monitor/Touchscreen di Depan Ruangan)</a></li><li class="toc-h2"><a href="#8-kebutuhan-non-fungsional">8. Kebutuhan Non-Fungsional</a></li><li class="toc-h3"><a href="#81-responsive-web">8.1 Responsive Web</a></li><li class="toc-h3"><a href="#82-performance">8.2 Performance</a></li><li class="toc-h3"><a href="#83-availability-dan-reliability">8.3 Availability dan Reliability</a></li><li class="toc-h3"><a href="#84-security">8.4 Security</a></li><li class="toc-h3"><a href="#85-privacy-dan-data-retention">8.5 Privacy dan Data Retention</a></li><li class="toc-h2"><a href="#9-arsitektur-teknis-yang-direkomendasikan">9. Arsitektur Teknis yang Direkomendasikan</a></li><li class="toc-h3"><a href="#91-multi-tenancy">9.1 Multi-Tenancy</a></li><li class="toc-h3"><a href="#92-booking-conflict-prevention">9.2 Booking Conflict Prevention</a></li><li class="toc-h3"><a href="#93-api-internal">9.3 API Internal</a></li><li class="toc-h2"><a href="#10-gambaran-data-dan-entitas-database">10. Gambaran Data dan Entitas Database</a></li><li class="toc-h3"><a href="#101-saas-dan-tenant">10.1 SaaS dan Tenant</a></li><li class="toc-h3"><a href="#102-identity-dan-rbac">10.2 Identity dan RBAC</a></li><li class="toc-h3"><a href="#103-enterprise-billing">10.3 Enterprise Billing</a></li><li class="toc-h3"><a href="#104-meeting-room-business">10.4 Meeting Room Business</a></li><li class="toc-h3"><a href="#105-prinsip-data">10.5 Prinsip Data</a></li><li class="toc-h2"><a href="#11-alur-bisnis-utama">11. Alur Bisnis Utama</a></li><li class="toc-h3"><a href="#111-onboarding-perusahaan">11.1 Onboarding Perusahaan</a></li><li class="toc-h3"><a href="#112-booking-ruangan">11.2 Booking Ruangan</a></li><li class="toc-h3"><a href="#113-check-in-dan-penyelesaian-rapat">11.3 Check-in dan Penyelesaian Rapat</a></li><li class="toc-h3"><a href="#114-meeting-room-display">11.4 Meeting Room Display</a></li><li class="toc-h3"><a href="#115-billing-enterprise">11.5 Billing Enterprise</a></li><li class="toc-h2"><a href="#12-aturan-bisnis-utama">12. Aturan Bisnis Utama</a></li><li class="toc-h2"><a href="#13-kriteria-penerimaan-acceptance-criteria">13. Kriteria Penerimaan (Acceptance Criteria)</a></li><li class="toc-h3"><a href="#tenant-dan-keamanan">Tenant dan Keamanan</a></li><li class="toc-h3"><a href="#room-dan-booking">Room dan Booking</a></li><li class="toc-h3"><a href="#check-in-maintenance-dan-notification">Check-in, Maintenance, dan Notification</a></li><li class="toc-h3"><a href="#reporting-dan-billing">Reporting dan Billing</a></li><li class="toc-h3"><a href="#responsive-web">Responsive Web</a></li><li class="toc-h2"><a href="#14-roadmap-pengembangan">14. Roadmap Pengembangan</a></li><li class="toc-h2"><a href="#15-risiko-dan-mitigasi">15. Risiko dan Mitigasi</a></li><li class="toc-h2"><a href="#16-asumsi-dan-keputusan-yang-masih-harus-ditetapkan">16. Asumsi dan Keputusan yang Masih Harus Ditetapkan</a></li><li class="toc-h2"><a href="#17-keputusan-final-prd-v11">17. Keputusan Final PRD v1.1</a></li></ul></nav>
+    <main>
+      <h2 id="1-ringkasan-produk">1. Ringkasan Produk</h2><p>Meeting Room Management SaaS Platform adalah aplikasi berbasis web untuk membantu perusahaan mengelola ruang rapat, fasilitas, jadwal, pemesanan, persetujuan, kehadiran, pemeliharaan, serta laporan pemanfaatan ruang rapat.</p><p>Produk dipasarkan sebagai layanan SaaS multi-tenant. Setiap perusahaan pelanggan memiliki lingkungan data dan konfigurasi operasional yang terisolasi, tetapi menggunakan platform aplikasi yang sama.</p><p>Produk hanya memiliki <strong>satu tipe layanan dan satu skema harga, yaitu Enterprise</strong>. Tidak terdapat pilihan paket Basic, Starter, Professional, maupun tingkatan subscription berdasarkan fitur atau kuota. Seluruh pelanggan Enterprise memperoleh cakupan fitur produk yang sama. Nilai harga final ditetapkan oleh pemilik produk dan tidak dibedakan berdasarkan paket.</p><p>Aplikasi disediakan melalui satu template web responsif yang dapat digunakan pada desktop, tablet, dan perangkat mobile melalui browser. Dokumen ini tidak menetapkan aplikasi native Android/iOS.</p><h2 id="2-latar-belakang-dan-permasalahan">2. Latar Belakang dan Permasalahan</h2><p>Pengelolaan ruang rapat secara manual atau melalui alat yang terpisah dapat menyebabkan:</p><ul><li>Jadwal ruang rapat bertabrakan.</li><li>Informasi ketersediaan ruangan tidak diperbarui secara konsisten.</li><li>Proses persetujuan booking tidak terdokumentasi.</li><li>Penggunaan ruang rapat sulit dipantau.</li><li>Fasilitas dan pemeliharaan ruang tidak tercatat secara terpusat.</li><li>Riwayat booking dan aktivitas pengguna sulit ditelusuri.</li></ul><p>Platform ini menyediakan satu sistem terpusat untuk mengelola seluruh siklus penggunaan ruang rapat di masing-masing perusahaan.</p><h2 id="3-visi-tujuan-dan-sasaran">3. Visi, Tujuan, dan Sasaran</h2><h3 id="31-visi">3.1 Visi</h3><p>Menjadi platform pengelolaan ruang rapat perusahaan yang mudah digunakan, aman, responsif, dan dapat digunakan oleh berbagai perusahaan melalui arsitektur SaaS multi-tenant.</p><h3 id="32-tujuan">3.2 Tujuan</h3><ol><li>Memudahkan karyawan mencari dan memesan ruang rapat.</li><li>Mencegah benturan jadwal pemakaian ruangan.</li><li>Menyediakan alur persetujuan booking yang dapat dikonfigurasi.</li><li>Memudahkan pengelolaan ruang, fasilitas, dan pemeliharaan.</li><li>Menyediakan informasi utilisasi ruang rapat.</li><li>Memastikan data setiap perusahaan terisolasi.</li><li>Menyediakan pengelolaan pelanggan SaaS dengan satu layanan Enterprise.</li><li>Menyediakan pengalaman penggunaan yang konsisten pada desktop dan mobile.</li></ol><h3 id="33-indikator-keberhasilan">3.3 Indikator Keberhasilan</h3><ul><li>Tidak ada booking aktif yang saling bertabrakan untuk ruang dan waktu yang sama.</li><li>Pengguna dapat melihat ketersediaan ruangan sebelum membuat booking.</li><li>Admin dapat mengelola ruang, fasilitas, pengguna, dan hak akses.</li><li>Status booking dan persetujuan dapat ditelusuri.</li><li>Laporan utilisasi dapat dihasilkan berdasarkan periode.</li><li>Pengujian isolasi tenant tidak menemukan akses lintas perusahaan.</li><li>Alur utama dapat digunakan pada desktop dan mobile.</li><li>Layar Meeting Room Display menampilkan status ruang dan mendukung check-in serta booking melalui sentuhan pada layar landscape 16:9.</li><li>Aktivitas penting tercatat dalam audit log.</li></ul><h2 id="4-ruang-lingkup-produk">4. Ruang Lingkup Produk</h2><h3 id="41-in-scope">4.1 In Scope</h3><ul><li>Marketing/landing website produk.</li><li>Registrasi perusahaan dan pembuatan workspace.</li><li>Tenant Management dan konfigurasi perusahaan.</li><li>User Management dan undangan pengguna.</li><li>Authentication dan Role-Based Access Control (RBAC).</li><li>Room Management.</li><li>Room Category dan Facility Management.</li><li>Room Availability.</li><li>Booking Management.</li><li>Approval Workflow.</li><li>Check-in dan Check-out.</li><li>Room Maintenance.</li><li>Notification.</li><li>Dashboard dan Reporting.</li><li>Audit Log.</li><li>Enterprise Billing dan pengelolaan status layanan.</li><li>SaaS Platform Administration.</li><li>Responsive web untuk desktop, tablet, dan mobile.</li><li>Meeting Room Display khusus monitor/touchscreen, interaktif untuk informasi, check-in, dan booking, dengan orientasi landscape 16:9.</li></ul><h3 id="42-out-of-scope">4.2 Out of Scope</h3><ul><li>HRIS Integration.</li><li>API Access sebagai fitur yang ditawarkan kepada pelanggan.</li><li>Paket atau tingkatan layanan selain Enterprise.</li><li>Pembatasan fitur berdasarkan paket Basic/Professional/Starter.</li><li>Aplikasi native Android dan iOS.</li><li>Mode Meeting Room Display portrait 9:16 tidak termasuk versi ini; orientasi yang ditetapkan adalah landscape 16:9.</li><li>Pembayaran per transaksi booking.</li><li>Penghapusan otomatis data pelanggan saat layanan berakhir.</li><li>Integrasi kalender eksternal, kecuali ditetapkan sebagai kebutuhan lanjutan tersendiri.</li></ul><h2 id="5-model-bisnis-dan-komersial">5. Model Bisnis dan Komersial</h2><h3 id="51-model-layanan">5.1 Model Layanan</h3><ul><li>Model produk: Software as a Service (SaaS).</li><li>Model tenant: multi-tenant.</li><li>Tipe layanan: <strong>Enterprise</strong>.</li><li>Skema harga: satu harga standar untuk seluruh pelanggan.</li><li>Tidak ada pilihan paket atau tier fitur.</li><li>Periode penagihan (bulanan/tahunan), metode pembayaran, pajak, dan nominal harga harus ditetapkan dalam keputusan komersial sebelum implementasi billing produksi.</li></ul><h3 id="52-ketentuan-enterprise">5.2 Ketentuan Enterprise</h3><p>Semua tenant aktif menggunakan tipe layanan Enterprise dan memperoleh cakupan fitur produk yang sama. Perbedaan konfigurasi operasional antarperusahaan, seperti nama perusahaan, jam operasional, daftar ruangan, kebijakan booking, zona waktu, dan struktur organisasi, merupakan konfigurasi tenant dan bukan perbedaan paket.</p><p>Jika di masa mendatang dibutuhkan penawaran harga khusus, hal tersebut harus diperlakukan sebagai keputusan kontrak/komersial di luar mekanisme paket fitur. PRD versi ini tidak mendefinisikan tier atau entitlement berbasis paket.</p><h3 id="53-billing">5.3 Billing</h3><p>Billing digunakan untuk mencatat kewajiban pembayaran layanan SaaS, bukan pembayaran booking ruang rapat.</p><ul><li>Mencatat identitas pelanggan dan data penagihan.</li><li>Membuat invoice berdasarkan periode tagihan yang disepakati.</li><li>Mencatat status invoice dan pembayaran.</li><li>Mencatat event pembayaran dari payment gateway jika digunakan.</li><li>Menyediakan riwayat tagihan untuk administrator platform.</li><li>Menentukan kebijakan grace period, penangguhan, pembatalan, dan reaktivasi.</li><li>Tidak menghapus data operasional tenant ketika terjadi keterlambatan atau berakhirnya layanan.</li></ul><h2 id="6-tipe-pengguna-dan-hak-akses">6. Tipe Pengguna dan Hak Akses</h2><p>Hak akses ditentukan oleh RBAC. Role dapat dikonfigurasi oleh administrator sesuai kebijakan perusahaan, dengan role awal berikut.</p><div class="table-wrap"><table><thead><tr><th>Role</th><th>Cakupan tanggung jawab</th></tr></thead><tbody><tr><td>Platform Super Admin</td><td>Mengelola platform SaaS, tenant, status layanan, invoice, konfigurasi global, dan audit platform</td></tr><tr><td>Tenant Admin</td><td>Mengelola konfigurasi perusahaan, pengguna, role, ruangan, fasilitas, kebijakan booking, dan laporan tenant</td></tr><tr><td>Facility/Room Admin</td><td>Mengelola data ruangan, fasilitas, jadwal pemeliharaan, dan status ketersediaan</td></tr><tr><td>Approver</td><td>Meninjau, menyetujui, atau menolak booking sesuai kewenangan</td></tr><tr><td>Employee</td><td>Melihat ketersediaan, membuat dan mengelola booking miliknya, serta melakukan check-in/check-out sesuai aturan</td></tr><tr><td>Report Viewer</td><td>Melihat laporan yang diberikan sesuai permission</td></tr></tbody></table></div><p>Ketentuan:</p><ul><li>Satu pengguna dapat memiliki lebih dari satu role jika diizinkan.</li><li>Permission diperiksa di backend pada setiap operasi yang dilindungi.</li><li>Tenant Admin tidak boleh mengakses data tenant lain.</li><li>Platform Super Admin memiliki akses lintas tenant sesuai kebijakan, dan seluruh aktivitas administratif penting harus dicatat.</li><li>Hak akses aplikasi tidak ditentukan oleh paket subscription.</li></ul><h2 id="7-modul-dan-kebutuhan-fungsional">7. Modul dan Kebutuhan Fungsional</h2><h3 id="71-saas-platform-administration">7.1 SaaS Platform Administration</h3><div class="callout"><strong>Tujuan:</strong> Mengelola pelanggan perusahaan yang menggunakan platform.</div><p>Kebutuhan:</p><ul><li>Membuat, melihat, memperbarui, menangguhkan, dan mengaktifkan tenant.</li><li>Melihat status layanan tenant.</li><li>Mengelola informasi perusahaan dan kontak penagihan.</li><li>Melihat invoice dan riwayat pembayaran.</li><li>Melihat aktivitas platform.</li><li>Menjalankan proses provisioning tenant.</li><li>Menonaktifkan akses operasional sesuai kebijakan tanpa menghapus data.</li></ul><h3 id="72-tenant-onboarding">7.2 Tenant Onboarding</h3><p>Alur utama:</p><ol><li>Perusahaan mengisi formulir registrasi.</li><li>Sistem memvalidasi data dan keunikan identitas perusahaan.</li><li>Sistem membuat tenant dan workspace.</li><li>Sistem membuat akun Tenant Admin pertama.</li><li>Tenant Admin melakukan verifikasi akun.</li><li>Tenant Admin melengkapi profil, zona waktu, jam operasional, dan konfigurasi awal.</li><li>Tenant Admin menambahkan ruangan dan mengundang pengguna.</li><li>Perusahaan mulai menggunakan aplikasi sesuai status layanan.</li></ol><p>Trial tidak menjadi persyaratan produk dan tidak ditetapkan dalam PRD ini. Jika kelak dibutuhkan, kebijakan trial harus menjadi keputusan bisnis tersendiri.</p><h3 id="73-authentication-dan-account-security">7.3 Authentication dan Account Security</h3><ul><li>Login menggunakan identitas akun dan password.</li><li>Password disimpan menggunakan algoritma hashing yang aman.</li><li>Mendukung verifikasi email dan mekanisme pemulihan akun.</li><li>Session/token memiliki masa berlaku dan mekanisme invalidasi.</li><li>Menerapkan rate limiting pada endpoint autentikasi.</li><li>Mencatat aktivitas login penting.</li><li>Mendukung kebijakan pengamanan tambahan sesuai konfigurasi platform.</li><li>Pengguna dapat logout dari perangkat aktif sesuai kemampuan implementasi.</li></ul><h3 id="74-tenant-dan-company-settings">7.4 Tenant dan Company Settings</h3><ul><li>Mengelola nama, alamat, logo, dan informasi perusahaan.</li><li>Mengatur zona waktu dan jam operasional.</li><li>Mengatur hari kerja dan hari libur.</li><li>Mengatur kebijakan durasi booking dan rentang waktu pemesanan.</li><li>Mengatur aturan pembatalan dan check-in.</li><li>Mengelola konfigurasi tenant secara terpisah.</li></ul><h3 id="75-user-management">7.5 User Management</h3><ul><li>Menambahkan pengguna secara manual atau melalui undangan email.</li><li>Mengubah status pengguna aktif/nonaktif.</li><li>Mengelola role dan permission.</li><li>Mengatur unit/departemen jika diperlukan untuk pengelompokan internal.</li><li>Melihat daftar booking pengguna sesuai hak akses.</li><li>Mencatat perubahan role dan status akun ke audit log.</li></ul><h3 id="76-room-management">7.6 Room Management</h3><p>Data ruang rapat sekurang-kurangnya mencakup:</p><ul><li>Nama/kode ruangan.</li><li>Lokasi, gedung, dan lantai.</li><li>Kapasitas.</li><li>Deskripsi.</li><li>Foto (opsional).</li><li>Kategori ruangan.</li><li>Fasilitas.</li><li>Jam operasional atau kalender ketersediaan.</li><li>Status: aktif, nonaktif, maintenance.</li><li>Catatan penggunaan.</li></ul><p>Fungsi:</p><ul><li>Tambah, lihat, ubah, dan nonaktifkan ruangan.</li><li>Pencarian dan filter berdasarkan lokasi, kapasitas, fasilitas, dan status.</li><li>Menampilkan detail ruangan.</li><li>Mencegah ruangan nonaktif atau maintenance dipilih untuk booking baru.</li></ul><h3 id="77-facility-management">7.7 Facility Management</h3><ul><li>Mengelola master fasilitas, misalnya display, proyektor, video conference, whiteboard, dan perlengkapan rapat.</li><li>Menghubungkan fasilitas dengan ruangan.</li><li>Menampilkan fasilitas pada halaman detail dan pencarian ruangan.</li><li>Mencatat status fasilitas jika pengelolaan kondisi fasilitas diaktifkan.</li></ul><h3 id="78-room-availability">7.8 Room Availability</h3><ul><li>Menampilkan ketersediaan berdasarkan tanggal dan rentang waktu.</li><li>Memfilter berdasarkan kapasitas, lokasi, dan fasilitas.</li><li>Memperhitungkan booking yang telah disetujui/terkonfirmasi.</li><li>Memperhitungkan jadwal maintenance dan jam operasional.</li><li>Memperbarui status ketersediaan setelah perubahan booking.</li><li>Menampilkan zona waktu yang digunakan tenant.</li></ul><h3 id="79-booking-management">7.9 Booking Management</h3><p>Data booking sekurang-kurangnya:</p><ul><li>Nomor booking.</li><li>Tenant.</li><li>Ruangan.</li><li>Pemesan.</li><li>Judul/agenda rapat.</li><li>Tanggal dan waktu mulai/selesai.</li><li>Jumlah peserta.</li><li>Daftar peserta (bila diperlukan).</li><li>Catatan.</li><li>Status booking.</li><li>Waktu pembuatan dan perubahan.</li></ul><p>Fungsi:</p><ul><li>Membuat booking.</li><li>Melihat detail booking.</li><li>Mengubah booking sesuai aturan.</li><li>Membatalkan booking.</li><li>Melihat booking pribadi dan booking ruangan sesuai permission.</li><li>Mencari booking berdasarkan tanggal, ruangan, pemesan, dan status.</li><li>Mencegah konflik jadwal pada saat penyimpanan, bukan hanya saat tampilan availability.</li><li>Menyimpan histori perubahan status.</li></ul><p>Status yang disarankan:</p><ul><li><code>PENDING_APPROVAL</code></li><li><code>CONFIRMED</code></li><li><code>REJECTED</code></li><li><code>CANCELLED</code></li><li><code>COMPLETED</code></li><li><code>NO_SHOW</code></li></ul><p>Transisi status harus divalidasi di backend.</p><h3 id="710-approval-workflow">7.10 Approval Workflow</h3><ul><li>Tenant Admin dapat menentukan apakah booking memerlukan approval.</li><li>Aturan approval dapat berdasarkan ruangan, kategori, atau kebijakan tenant.</li><li>Approver dapat menyetujui atau menolak booking.</li><li>Penolakan harus menyertakan alasan.</li><li>Pemesan menerima notifikasi perubahan status.</li><li>Histori keputusan dan identitas approver disimpan.</li><li>Booking yang masih menunggu persetujuan tidak boleh dianggap sebagai booking terkonfirmasi.</li><li>Kebijakan penahanan slot selama pending harus ditetapkan tenant dan diterapkan konsisten.</li></ul><h3 id="711-check-in-dan-check-out">7.11 Check-in dan Check-out</h3><ul><li>Pengguna dapat melakukan check-in untuk booking yang valid.</li><li>Check-in hanya dapat dilakukan dalam jendela waktu yang ditentukan tenant.</li><li>Sistem mencatat waktu check-in dan pengguna yang melakukan check-in.</li><li>Check-out mencatat akhir penggunaan aktual.</li><li>Sistem dapat menandai booking sebagai <code>NO_SHOW</code> bila tidak ada check-in sesuai aturan.</li><li>QR check-in dapat digunakan sebagai metode antarmuka bila diaktifkan dalam konfigurasi produk; QR bukan tier paket.</li><li>Validasi booking, tenant, waktu, dan pengguna wajib dilakukan di backend.</li></ul><h3 id="712-maintenance-management">7.12 Maintenance Management</h3><ul><li>Membuat jadwal pemeliharaan ruangan.</li><li>Mencatat alasan, periode, dan penanggung jawab.</li><li>Mengubah status ruangan menjadi maintenance selama periode terkait.</li><li>Mencegah booking baru yang bertabrakan dengan jadwal maintenance.</li><li>Menyimpan histori pemeliharaan.</li></ul><h3 id="713-notification">7.13 Notification</h3><p>Notifikasi untuk peristiwa:</p><ul><li>Undangan pengguna.</li><li>Booking berhasil dibuat.</li><li>Booking menunggu persetujuan.</li><li>Booking disetujui atau ditolak.</li><li>Booking diubah atau dibatalkan.</li><li>Pengingat sebelum rapat.</li><li>Check-in atau no-show sesuai kebijakan.</li><li>Maintenance yang berdampak pada booking.</li><li>Invoice dibuat atau pembayaran berubah status.</li></ul><p>Saluran awal: notifikasi dalam aplikasi dan email. Pengiriman harus memiliki mekanisme retry dan pencatatan status.</p><h3 id="714-dashboard-dan-reporting">7.14 Dashboard dan Reporting</h3><p>Dashboard dapat menampilkan:</p><ul><li>Jumlah ruangan aktif.</li><li>Booking hari ini.</li><li>Booking mendatang.</li><li>Booking menunggu approval.</li><li>Ruangan yang sedang digunakan.</li><li>Ruangan dalam maintenance.</li><li>Ringkasan utilisasi.</li></ul><p>Laporan:</p><ul><li>Booking berdasarkan periode.</li><li>Utilisasi per ruangan.</li><li>Frekuensi penggunaan ruangan.</li><li>Pembatalan dan no-show.</li><li>Aktivitas booking per departemen/pengguna jika data tersedia dan akses mengizinkan.</li><li>Riwayat maintenance.</li></ul><p>Laporan harus mendukung filter periode, lokasi, ruangan, dan status. Ekspor CSV dapat dipertimbangkan sebagai fungsi pelaporan standar.</p><h3 id="715-audit-log">7.15 Audit Log</h3><p>Mencatat sekurang-kurangnya:</p><ul><li>Login penting dan perubahan keamanan.</li><li>Pembuatan/perubahan/nonaktif pengguna.</li><li>Perubahan role dan permission.</li><li>Perubahan konfigurasi tenant.</li><li>Perubahan data ruangan dan fasilitas.</li><li>Pembuatan, perubahan, persetujuan, penolakan, dan pembatalan booking.</li><li>Perubahan jadwal maintenance.</li><li>Perubahan status tenant dan billing.</li></ul><p>Audit log memuat aktor, tenant, aksi, objek, waktu, dan metadata relevan. Log penting harus dilindungi dari perubahan tidak sah.</p><h3 id="716-meeting-room-display-monitortouchscreen-di-depan-ruangan">7.16 Meeting Room Display (Monitor/Touchscreen di Depan Ruangan)</h3><div class="callout"><strong>Tujuan:</strong> Menyediakan layar khusus di depan setiap ruang rapat yang menampilkan informasi ketersediaan dan agenda, sekaligus menjadi titik interaksi untuk check-in dan booking langsung.</div><div class="callout"><strong>Keputusan produk:</strong></div><ul><li>Mode: <strong>Display informasi + touchscreen untuk check-in dan booking</strong>.</li><li>Orientasi: <strong>Landscape 16:9</strong>.</li><li>Target perangkat: monitor/TV touchscreen, interactive panel, atau monitor yang terhubung ke mini PC/perangkat browser.</li><li>Antarmuka berjalan melalui browser dalam mode display/kiosk; tidak memerlukan aplikasi native pada versi ini.</li><li>Satu perangkat display dipasangkan dengan satu ruang rapat.</li></ul><p><strong>Informasi yang ditampilkan:</strong></p><ul><li>Nama dan kode ruang, lokasi/lantai, kapasitas, serta jam/tanggal lokal tenant.</li><li>Status ruang: <code>AVAILABLE</code>, <code>OCCUPIED</code>, <code>UPCOMING</code>, <code>MAINTENANCE</code>, atau status operasional lain yang dikonfigurasi.</li><li>Informasi rapat yang sedang berlangsung: judul/agenda, waktu mulai-selesai, dan informasi pemesan sesuai kebijakan privasi.</li><li>Agenda rapat berikutnya dan waktu mulai.</li><li>Indikator koneksi/sinkronisasi agar pengguna mengetahui jika informasi belum diperbarui.</li><li>Tombol tindakan utama yang relevan dengan status ruang: <strong>Check-in</strong>, <strong>Book Room</strong>, atau <strong>View Schedule</strong>.</li></ul><p><strong>Fungsi touchscreen:</strong></p><ol><li><strong>Check-in:</strong> pengguna memilih Check-in untuk booking yang sesuai. Sistem memvalidasi booking, ruangan, tenant, waktu check-in, status booking, dan identitas/otorisasi pengguna sesuai metode yang dipilih tenant.</li><li><strong>Booking langsung:</strong> pengguna memilih Book Room, melihat slot yang tersedia, menentukan waktu mulai/selesai, mengisi judul rapat dan data wajib, lalu mengirim permintaan booking.</li><li>Booking dari display menggunakan booking engine, approval workflow, aturan tenant, dan conflict prevention yang sama dengan aplikasi web.</li><li>Jika booking memerlukan approval, layar menampilkan status bahwa permintaan menunggu persetujuan; slot tidak boleh ditampilkan sebagai confirmed sebelum persetujuan selesai.</li><li>Display menyediakan konfirmasi hasil tindakan dan pesan validasi yang jelas, tanpa membocorkan informasi rapat yang tidak berhak dilihat pengguna.</li></ol><p><strong>Status dan perilaku layar:</strong></p><div class="table-wrap"><table><thead><tr><th>Kondisi</th><th>Tampilan utama</th><th>Tindakan</th></tr></thead><tbody><tr><td>Ruang tersedia</td><td>Status Available, agenda berikutnya, waktu kosong yang relevan</td><td>Book Room, View Schedule</td></tr><tr><td>Rapat akan dimulai</td><td>Status Upcoming, waktu menuju rapat berikutnya, ringkasan agenda yang diizinkan</td><td>Check-in jika jendela check-in sudah terbuka; lihat jadwal</td></tr><tr><td>Rapat berlangsung</td><td>Status Occupied, waktu rapat berjalan, agenda sesuai kebijakan privasi</td><td>Check-in jika booking valid dan belum check-in; lihat jadwal</td></tr><tr><td>Maintenance</td><td>Status Maintenance dan informasi ketersediaan terbatas</td><td>Booking dinonaktifkan untuk periode yang diblokir</td></tr><tr><td>Koneksi terputus</td><td>Informasi terakhir dan indikator data mungkin tidak terbaru</td><td>Tindakan transaksi dinonaktifkan sampai koneksi/validasi backend pulih</td></tr></tbody></table></div><p><strong>Kebutuhan fungsional:</strong></p><div class="table-wrap"><table><thead><tr><th>ID</th><th>Kebutuhan</th><th>Prioritas</th></tr></thead><tbody><tr><td>MRD-01</td><td>Admin dapat mendaftarkan perangkat display dan memasangkannya dengan satu ruangan pada tenant yang sama</td><td><span class="badge badge-must">Must</span></td></tr><tr><td>MRD-02</td><td>Display menampilkan nama/kode ruangan, tanggal/waktu, status, rapat berjalan, dan agenda berikutnya</td><td><span class="badge badge-must">Must</span></td></tr><tr><td>MRD-03</td><td>Display memperbarui data secara realtime setelah booking, pembatalan, approval, check-in/out, atau perubahan maintenance</td><td><span class="badge badge-must">Must</span></td></tr><tr><td>MRD-04</td><td>Pengguna dapat melakukan check-in melalui touchscreen untuk booking yang valid</td><td><span class="badge badge-must">Must</span></td></tr><tr><td>MRD-05</td><td>Pengguna dapat membuat booking melalui touchscreen berdasarkan slot yang tersedia</td><td><span class="badge badge-must">Must</span></td></tr><tr><td>MRD-06</td><td>Booking dari display mengikuti seluruh aturan approval, permission, tenant isolation, dan conflict prevention</td><td><span class="badge badge-must">Must</span></td></tr><tr><td>MRD-07</td><td>Layout display dioptimalkan untuk landscape 16:9 dan dapat dibaca dari jarak penggunaan normal</td><td><span class="badge badge-must">Must</span></td></tr><tr><td>MRD-08</td><td>Tenant Admin dapat mengatur tingkat detail informasi rapat yang ditampilkan untuk menjaga privasi</td><td><span class="badge badge-must">Must</span></td></tr><tr><td>MRD-09</td><td>Perangkat display menggunakan device token terbatas yang dapat dicabut/dirotasi; tidak menggunakan akun admin bersama</td><td><span class="badge badge-must">Must</span></td></tr><tr><td>MRD-10</td><td>Display memiliki mekanisme reconnect dan fallback refresh ketika koneksi realtime terputus</td><td><span class="badge badge-should">Should</span></td></tr><tr><td>MRD-11</td><td>Aktivitas pairing, unpairing, check-in, dan booking melalui display dicatat dalam audit log</td><td><span class="badge badge-must">Must</span></td></tr><tr><td>MRD-12</td><td>Display menyediakan mode kiosk/fullscreen dan mencegah akses ke menu administrasi</td><td><span class="badge badge-should">Should</span></td></tr></tbody></table></div><p><strong>Aturan keamanan dan privasi:</strong></p><ul><li>Perangkat harus melalui proses pairing yang dilakukan admin yang berwenang.</li><li>Kredensial perangkat hanya boleh membaca data display untuk satu ruangan dan mengirim tindakan yang secara eksplisit diizinkan.</li><li>Device token tidak boleh memiliki permission untuk mengakses data pengguna, billing, tenant lain, atau fungsi administrasi.</li><li>Token harus dapat dicabut dan diganti tanpa mengubah data booking.</li><li>Tindakan check-in/booking tetap divalidasi server-side; status yang ditampilkan di layar tidak menjadi bukti otorisasi.</li><li>Informasi agenda, nama pemesan, peserta, dan catatan rapat dapat disamarkan atau disembunyikan sesuai kebijakan tenant/ruangan.</li><li>Sesi touchscreen harus kembali ke layar utama setelah transaksi selesai atau tidak aktif dalam periode yang ditetapkan.</li><li>Jika koneksi backend tidak tersedia, tindakan transaksi tidak boleh dianggap berhasil hanya berdasarkan tampilan lokal.</li></ul><p><strong>Rancangan teknis:</strong></p><ul><li>Route frontend khusus, misalnya <code>/display/room/{roomCode}</code>, dengan mode layout display.</li><li>Backend menyediakan data display yang dibatasi ke tenant dan ruangan hasil pairing.</li><li>WebSocket/Socket.IO atau teknologi realtime setara mengirim perubahan status/agenda.</li><li>Fallback polling/refresh berkala digunakan ketika koneksi realtime terputus.</li><li>Data display tidak boleh menggunakan cache lintas tenant atau lintas ruangan.</li><li>Perangkat disarankan menggunakan browser modern dalam kiosk/fullscreen mode; pengelolaan OS, jaringan, dan perangkat fisik menjadi tanggung jawab operasional pelanggan.</li><li>Ukuran desain utama 16:9; antarmuka tetap harus graceful pada resolusi 1920×1080 dan resolusi 16:9 lain yang didukung perangkat.</li></ul><div class="callout"><strong>Hal yang masih perlu diputuskan sebelum implementasi:</strong> metode identifikasi pengguna untuk check-in/booking pada layar publik (misalnya login singkat, PIN, QR, atau metode lain), apakah booking langsung boleh otomatis confirmed atau selalu memerlukan approval pada ruangan tertentu, serta kebijakan informasi rapat yang boleh ditampilkan.</div><h2 id="8-kebutuhan-non-fungsional">8. Kebutuhan Non-Fungsional</h2><h3 id="81-responsive-web">8.1 Responsive Web</h3><p>Satu template web harus mendukung:</p><ul><li>Desktop/laptop.</li><li>Tablet.</li><li>Smartphone.</li></ul><p>Prinsip UI:</p><ul><li>Layout menyesuaikan lebar layar.</li><li>Navigasi desktop dapat menggunakan sidebar; mobile menggunakan navigasi ringkas.</li><li>Tabel kompleks pada mobile dapat berubah menjadi daftar/card atau memiliki scroll horizontal yang terkontrol.</li><li>Form booking mudah digunakan dengan input sentuh.</li><li>Meeting Room Display merupakan mode antarmuka khusus, bukan sekadar halaman dashboard yang diperkecil.</li><li>Layout display menggunakan kanvas landscape 16:9, tipografi terbaca dari jarak wajar, tombol sentuh besar, dan informasi penting memiliki hierarki visual jelas.</li><li>Tombol dan kontrol memiliki ukuran target sentuh yang memadai.</li><li>Tidak boleh ada fungsi utama yang hanya tersedia di desktop.</li><li>Prioritaskan aksesibilitas, kontras, label form, dan navigasi keyboard.</li></ul><h3 id="82-performance">8.2 Performance</h3><p>Target awal untuk diuji:</p><ul><li>Halaman utama dan dashboard tampil dalam waktu yang wajar pada koneksi broadband standar.</li><li>Endpoint pencarian ketersediaan dan booking dioptimalkan dengan indeks database.</li><li>Operasi berat seperti laporan besar dijalankan secara asynchronous bila diperlukan.</li><li>Cache digunakan untuk data yang sesuai dan tidak mengorbankan konsistensi booking.</li></ul><p>Target angka SLA/performance final harus ditentukan melalui uji beban dan kesepakatan operasional.</p><h3 id="83-availability-dan-reliability">8.3 Availability dan Reliability</h3><ul><li>Sistem memiliki monitoring kesehatan aplikasi dan database.</li><li>Background job dan notifikasi mendukung retry.</li><li>Backup database dijadwalkan dan diuji pemulihannya.</li><li>Kegagalan payment webhook tidak boleh menyebabkan status pembayaran salah.</li><li>Operasi booking harus menjaga konsistensi transaksi.</li></ul><h3 id="84-security">8.4 Security</h3><ul><li>TLS/HTTPS untuk seluruh komunikasi.</li><li>Password hashing menggunakan algoritma yang sesuai standar keamanan saat implementasi.</li><li>Validasi input dan output encoding.</li><li>Proteksi terhadap SQL injection, XSS, CSRF sesuai pola autentikasi, dan akses tidak sah.</li><li>Rate limiting untuk endpoint sensitif.</li><li>Secrets disimpan dalam environment/secret manager, bukan source code.</li><li>Authorization diperiksa di backend.</li><li>Isolasi tenant diterapkan pada semua query dan operasi data.</li><li>Audit aktivitas administratif.</li><li>Backup dienkripsi sesuai kebijakan.</li><li>Dependency dan patch keamanan ditinjau berkala.</li></ul><h3 id="85-privacy-dan-data-retention">8.5 Privacy dan Data Retention</h3><ul><li>Data tenant hanya dapat diakses oleh pengguna yang berwenang.</li><li>Retensi data booking, invoice, dan audit log ditentukan kebijakan perusahaan dan regulasi yang berlaku.</li><li>Penghentian layanan tidak otomatis menghapus data.</li><li>Prosedur ekspor, pengarsipan, dan penghapusan data harus terdokumentasi.</li><li>Data pribadi hanya dikumpulkan sesuai kebutuhan operasional.</li></ul><h2 id="9-arsitektur-teknis-yang-direkomendasikan">9. Arsitektur Teknis yang Direkomendasikan</h2><p>Arsitektur awal menggunakan <strong>modular monolith</strong> agar pengembangan dan transaksi lebih sederhana, dengan batas modul yang jelas. Pemisahan menjadi microservices dapat dievaluasi setelah kebutuhan dan skala operasional terbukti.</p><div class="table-wrap"><table><thead><tr><th>Lapisan</th><th>Teknologi/Komponen</th><th>Tanggung jawab</th></tr></thead><tbody><tr><td>Frontend</td><td>Next.js + TypeScript</td><td>Landing website, portal karyawan, tenant admin, platform admin, serta mode Meeting Room Display; responsive desktop/mobile dan layar 16:9</td></tr><tr><td>Backend</td><td>Node.js + TypeScript + Fastify</td><td>Authentication, tenant, RBAC, booking, approval, notification, reporting, billing</td></tr><tr><td>Database</td><td>PostgreSQL (Neon)</td><td>Data tenant, transaksi, constraint, dan isolasi tenant</td></tr><tr><td>Cache/Queue</td><td>Redis-compatible service</td><td>Cache, background jobs, rate limiting, scheduler, dan distribusi event bila diperlukan</td></tr><tr><td>Realtime</td><td>WebSocket/Socket.IO atau mekanisme setara</td><td>Memperbarui status ruang dan booking pada display tanpa refresh manual</td></tr><tr><td>Deployment frontend</td><td>Vercel (rancangan awal)</td><td>Hosting frontend dan CI/CD</td></tr><tr><td>Backend hosting</td><td>Backend hosting terpisah</td><td>Menjalankan Fastify API dan worker</td></tr><tr><td>Source control</td><td>GitHub</td><td>Version control dan pipeline CI/CD</td></tr><tr><td>Payment</td><td>Payment gateway yang dipilih</td><td>Pembayaran layanan SaaS dan webhook</td></tr></tbody></table></div><h3 id="91-multi-tenancy">9.1 Multi-Tenancy</h3><ul><li>Menggunakan shared database dan shared schema dengan <code>tenant_id</code> pada tabel data tenant.</li><li>Tenant context ditentukan dari sesi/token yang tervalidasi, bukan dipercaya dari input bebas pengguna.</li><li>Semua query tenant-scoped harus menerapkan filter tenant.</li><li>PostgreSQL Row Level Security (RLS) direkomendasikan sebagai lapisan pertahanan tambahan.</li><li>Uji otomatis harus membuktikan bahwa tenant A tidak dapat membaca atau mengubah data tenant B.</li></ul><h3 id="92-booking-conflict-prevention">9.2 Booking Conflict Prevention</h3><p>Pencegahan benturan jadwal harus ditegakkan pada database dan backend:</p><ul><li>Validasi waktu mulai lebih awal dari waktu selesai.</li><li>Validasi status booking yang memblokir slot.</li><li>Gunakan transaksi database.</li><li>Pertimbangkan PostgreSQL exclusion constraint untuk mencegah overlap pada ruang yang sama.</li><li>Tangani request bersamaan agar dua booking tidak berhasil mengambil slot yang sama.</li></ul><h3 id="93-api-internal">9.3 API Internal</h3><p>Backend menyediakan endpoint internal yang diperlukan oleh frontend dan komponen platform. <strong>API Access bukan fitur produk atau layanan yang dijual kepada pelanggan.</strong> Dokumentasi teknis internal dapat digunakan tim pengembang, tetapi tidak ada portal API, API key pelanggan, atau entitlement API dalam ruang lingkup PRD ini.</p><h2 id="10-gambaran-data-dan-entitas-database">10. Gambaran Data dan Entitas Database</h2><p>Rancangan konseptual tabel:</p><h3 id="101-saas-dan-tenant">10.1 SaaS dan Tenant</h3><ul><li><code>tenants</code></li><li><code>tenant_settings</code></li><li><code>tenant_domains</code> (opsional jika custom domain dibutuhkan)</li><li><code>tenant_users</code></li><li><code>tenant_invitations</code></li></ul><h3 id="102-identity-dan-rbac">10.2 Identity dan RBAC</h3><ul><li><code>users</code></li><li><code>roles</code></li><li><code>permissions</code></li><li><code>role_permissions</code></li><li><code>user_roles</code></li><li><code>sessions</code> atau tabel refresh token sesuai rancangan autentikasi</li></ul><h3 id="103-enterprise-billing">10.3 Enterprise Billing</h3><ul><li><code>billing_customers</code></li><li><code>invoices</code></li><li><code>invoice_items</code></li><li><code>payments</code></li><li><code>payment_webhook_events</code></li><li><code>billing_history</code></li></ul><p>Tidak diperlukan tabel paket bertingkat seperti <code>subscription_plans</code>, <code>plan_features</code>, <code>plan_limits</code>, maupun mekanisme feature entitlement berbasis tier. Jika implementasi memerlukan pencatatan kontrak layanan, gunakan entitas kontrak/layanan Enterprise tunggal, bukan katalog paket.</p><h3 id="104-meeting-room-business">10.4 Meeting Room Business</h3><ul><li><code>rooms</code></li><li><code>room_categories</code></li><li><code>facilities</code></li><li><code>room_facilities</code></li><li><code>room_maintenance</code></li><li><code>bookings</code></li><li><code>booking_attendees</code></li><li><code>booking_approvals</code></li><li><code>booking_checkins</code></li><li><code>room_display_devices</code> (registrasi perangkat display dan keterkaitannya dengan ruangan)</li><li><code>room_display_sessions</code> atau kredensial perangkat (token terbatas dan dapat dicabut)</li><li><code>notifications</code></li><li><code>notification_logs</code></li><li><code>audit_logs</code></li></ul><h3 id="105-prinsip-data">10.5 Prinsip Data</h3><ul><li>Gunakan primary key yang konsisten.</li><li>Tambahkan <code>tenant_id</code> pada seluruh entitas bisnis tenant.</li><li>Gunakan foreign key dan constraint untuk integritas.</li><li>Simpan waktu dalam format yang konsisten (disarankan UTC) dan tampilkan sesuai zona waktu tenant.</li><li>Indeks kolom pencarian yang sering digunakan.</li><li>Simpan histori perubahan status penting.</li><li>Terapkan soft delete hanya jika sesuai kebutuhan audit dan retensi.</li></ul><h2 id="11-alur-bisnis-utama">11. Alur Bisnis Utama</h2><h3 id="111-onboarding-perusahaan">11.1 Onboarding Perusahaan</h3><div class="flow-chain"><span class="flow-step">Registrasi</span><span class="flow-arrow">→</span><span class="flow-step">Validasi</span><span class="flow-arrow">→</span><span class="flow-step">Pembuatan tenant/workspace</span><span class="flow-arrow">→</span><span class="flow-step">Pembuatan Tenant Admin</span><span class="flow-arrow">→</span><span class="flow-step">Verifikasi</span><span class="flow-arrow">→</span><span class="flow-step">Konfigurasi perusahaan</span><span class="flow-arrow">→</span><span class="flow-step">Input ruangan</span><span class="flow-arrow">→</span><span class="flow-step">Undang pengguna</span><span class="flow-arrow">→</span><span class="flow-step">Mulai operasional</span></div><h3 id="112-booking-ruangan">11.2 Booking Ruangan</h3><div class="flow-chain"><span class="flow-step">Login</span><span class="flow-arrow">→</span><span class="flow-step">Cari ruangan</span><span class="flow-arrow">→</span><span class="flow-step">Pilih tanggal/waktu</span><span class="flow-arrow">→</span><span class="flow-step">Sistem cek availability</span><span class="flow-arrow">→</span><span class="flow-step">Isi agenda dan peserta</span><span class="flow-arrow">→</span><span class="flow-step">Validasi kebijakan</span><span class="flow-arrow">→</span><span class="flow-step">Simpan booking</span><span class="flow-arrow">→</span><span class="flow-step">Approval bila diwajibkan</span><span class="flow-arrow">→</span><span class="flow-step">Konfirmasi</span><span class="flow-arrow">→</span><span class="flow-step">Notifikasi</span></div><h3 id="113-check-in-dan-penyelesaian-rapat">11.3 Check-in dan Penyelesaian Rapat</h3><div class="flow-chain"><span class="flow-step">Buka booking</span><span class="flow-arrow">→</span><span class="flow-step">Validasi pengguna, ruangan, dan waktu</span><span class="flow-arrow">→</span><span class="flow-step">Check-in</span><span class="flow-arrow">→</span><span class="flow-step">Rapat berlangsung</span><span class="flow-arrow">→</span><span class="flow-step">Check-out</span><span class="flow-arrow">→</span><span class="flow-step">Booking selesai</span><span class="flow-arrow">→</span><span class="flow-step">Data masuk laporan</span></div><h3 id="114-meeting-room-display">11.4 Meeting Room Display</h3><div class="flow-chain"><span class="flow-step">Perangkat display diaktifkan dan dipasangkan dengan satu ruangan oleh admin</span><span class="flow-arrow">→</span><span class="flow-step">Display memuat identitas ruangan dan konfigurasi tenant</span><span class="flow-arrow">→</span><span class="flow-step">Sistem mengambil status terkini, rapat berjalan, dan agenda berikutnya</span><span class="flow-arrow">→</span><span class="flow-step">Pengguna dapat melakukan check-in untuk booking yang valid atau memulai booking langsung dari layar</span><span class="flow-arrow">→</span><span class="flow-step">Backend memvalidasi hak akses, ruangan, jadwal, dan konflik</span><span class="flow-arrow">→</span><span class="flow-step">Display diperbarui secara realtime</span></div><h3 id="115-billing-enterprise">11.5 Billing Enterprise</h3><div class="flow-chain"><span class="flow-step">Periode tagihan tiba</span><span class="flow-arrow">→</span><span class="flow-step">Sistem membuat invoice</span><span class="flow-arrow">→</span><span class="flow-step">Invoice dikirim ke kontak billing</span><span class="flow-arrow">→</span><span class="flow-step">Pembayaran dilakukan</span><span class="flow-arrow">→</span><span class="flow-step">Payment gateway mengirim webhook (bila digunakan)</span><span class="flow-arrow">→</span><span class="flow-step">Sistem memverifikasi signature dan nominal</span><span class="flow-arrow">→</span><span class="flow-step">Status pembayaran diperbarui</span><span class="flow-arrow">→</span><span class="flow-step">Riwayat billing tercatat</span></div><h2 id="12-aturan-bisnis-utama">12. Aturan Bisnis Utama</h2><ol><li>Setiap data operasional harus terikat pada satu tenant.</li><li>Pengguna hanya dapat melakukan tindakan sesuai permission.</li><li>Tenant Admin hanya mengelola tenant miliknya.</li><li>Booking tidak boleh melewati jam operasional kecuali kebijakan tenant mengizinkan.</li><li>Waktu mulai harus lebih awal daripada waktu selesai.</li><li>Booking yang memblokir slot tidak boleh overlap pada ruangan yang sama.</li><li>Ruangan nonaktif atau maintenance tidak dapat dipilih untuk booking baru.</li><li>Approval mengikuti aturan tenant.</li><li>Perubahan dan pembatalan booking mengikuti batas waktu/kebijakan tenant.</li><li>Check-in hanya berlaku pada booking yang valid dan dalam jendela waktu yang diizinkan.</li><li>Semua pelanggan menggunakan layanan Enterprise dengan cakupan fitur yang sama.</li><li>Tidak ada pembatasan fitur berdasarkan tier paket.</li><li>Billing SaaS terpisah dari aktivitas booking.</li><li>Pembayaran gagal tidak menghapus data tenant.</li><li>Status penangguhan layanan harus mengikuti kebijakan akses yang ditetapkan dan menyediakan jalur pemulihan.</li><li>Tidak ada integrasi HRIS atau fitur API Access pelanggan dalam produk versi ini.</li><li>Meeting Room Display menggunakan interaksi touchscreen untuk check-in dan booking.</li><li>Orientasi standar Meeting Room Display adalah landscape 16:9.</li><li>Setiap perangkat display dipasangkan dengan satu ruangan dan menggunakan kredensial perangkat terbatas, bukan akun administrator bersama.</li></ol><h2 id="13-kriteria-penerimaan-acceptance-criteria">13. Kriteria Penerimaan (Acceptance Criteria)</h2><h3 id="tenant-dan-keamanan">Tenant dan Keamanan</h3><ul><li>Perusahaan dapat mendaftar dan memperoleh tenant/workspace.</li><li>Tenant Admin dapat mengundang pengguna.</li><li>Pengguna tenant tidak dapat mengakses data tenant lain.</li><li>Backend menolak operasi tanpa permission.</li><li>Aktivitas administratif penting tercatat.</li></ul><h3 id="room-dan-booking">Room dan Booking</h3><ul><li>Admin dapat membuat dan memperbarui ruangan.</li><li>Pengguna dapat mencari ruangan berdasarkan tanggal dan kriteria.</li><li>Sistem menolak booking dengan waktu tidak valid.</li><li>Sistem menolak benturan jadwal, termasuk request bersamaan.</li><li>Booking mengikuti alur approval yang berlaku.</li><li>Status booking dan histori dapat dilihat oleh role yang berwenang.</li></ul><h3 id="check-in-maintenance-dan-notification">Check-in, Maintenance, dan Notification</h3><ul><li>Check-in hanya dapat dilakukan untuk booking valid.</li><li>Maintenance memblokir ketersediaan sesuai jadwal.</li><li>Notifikasi terkirim untuk peristiwa utama atau status kegagalannya tercatat.</li></ul><h3 id="reporting-dan-billing">Reporting dan Billing</h3><ul><li>Laporan dapat difilter berdasarkan periode dan parameter yang tersedia.</li><li>Invoice dan pembayaran dapat ditelusuri.</li><li>Webhook pembayaran diverifikasi dan idempotent.</li><li>Perubahan status layanan tidak menghapus data operasional.</li></ul><h3 id="responsive-web">Responsive Web</h3><ul><li>Alur login, pencarian ruangan, booking, approval, dan administrasi inti dapat digunakan di desktop dan mobile.</li><li>Meeting Room Display dapat dibuka pada browser perangkat display dengan rasio layar landscape 16:9.</li><li>Display menampilkan status Available, Occupied, atau Upcoming sesuai kondisi aktual dan konfigurasi status yang ditetapkan.</li><li>Display memperlihatkan rapat yang sedang berlangsung dan agenda berikutnya sesuai izin privasi tenant.</li><li>Pengguna dapat melakukan check-in melalui touchscreen untuk booking yang valid; backend memvalidasi tenant, ruangan, booking, identitas/otorisasi, dan jendela check-in.</li><li>Pengguna dapat membuat booking dari touchscreen dengan memilih slot yang tersedia dan mengisi data wajib.</li><li>Booking dari display tetap melewati aturan approval, validasi availability, dan pencegahan konflik yang sama dengan booking dari aplikasi web.</li><li>Perubahan booking/status ruang tercermin pada display tanpa refresh manual dalam target waktu realtime yang ditetapkan saat uji performa.</li><li>Perangkat display tidak dapat mengakses menu admin atau data tenant lain.</li><li>Tidak ada konten atau kontrol utama yang terpotong pada ukuran layar yang didukung.</li><li>Form dan navigasi dapat digunakan dengan interaksi sentuh.</li></ul><h2 id="14-roadmap-pengembangan">14. Roadmap Pengembangan</h2><div class="table-wrap"><table><thead><tr><th>Fase</th><th>Fokus</th><th>Hasil</th></tr></thead><tbody><tr><td>1</td><td>Foundation</td><td>Struktur proyek, autentikasi, tenant, konfigurasi awal</td></tr><tr><td>2</td><td>RBAC &amp; User Management</td><td>Role, permission, undangan, pengelolaan pengguna</td></tr><tr><td>3</td><td>Room &amp; Facility</td><td>Master ruangan, kategori, fasilitas, maintenance</td></tr><tr><td>4</td><td>Availability &amp; Booking</td><td>Kalender, pencarian, booking, pencegahan konflik</td></tr><tr><td>5</td><td>Approval &amp; Check-in</td><td>Approval workflow, check-in/check-out, no-show</td></tr><tr><td>6</td><td>Notification</td><td>Email dan notifikasi dalam aplikasi</td></tr><tr><td>7</td><td>Dashboard &amp; Reporting</td><td>Dashboard, laporan, ekspor</td></tr><tr><td>8</td><td>Enterprise Billing</td><td>Invoice, pembayaran, webhook, status layanan</td></tr><tr><td>9</td><td>Security &amp; Readiness</td><td>Audit, RLS, uji beban, backup, monitoring, UAT</td></tr><tr><td>10</td><td>Launch</td><td>Dokumentasi operasional, deployment, peluncuran</td></tr></tbody></table></div><h2 id="15-risiko-dan-mitigasi">15. Risiko dan Mitigasi</h2><div class="table-wrap"><table><thead><tr><th>Risiko</th><th>Dampak</th><th>Mitigasi</th></tr></thead><tbody><tr><td>Kebocoran data antar-tenant</td><td><span class="badge badge-crit">Sangat Tinggi</span></td><td>Tenant scoping, RLS, automated isolation tests</td></tr><tr><td>Benturan booking</td><td><span class="badge badge-high">Tinggi</span></td><td>Transaction, exclusion constraint, concurrency tests</td></tr><tr><td>Penyalahgunaan permission</td><td><span class="badge badge-high">Tinggi</span></td><td>Backend authorization, least privilege, audit</td></tr><tr><td>Pembayaran tidak sinkron</td><td><span class="badge badge-high">Tinggi</span></td><td>Verifikasi webhook, idempotency, rekonsiliasi</td></tr><tr><td>UI tidak nyaman di mobile</td><td><span class="badge badge-med">Sedang</span></td><td>Responsive design, device testing, usability test</td></tr><tr><td>Informasi display tidak mutakhir</td><td><span class="badge badge-high">Tinggi</span></td><td>Realtime event, reconnect strategy, periodic refresh fallback, dan indikator koneksi</td></tr><tr><td>Perangkat display disalahgunakan</td><td><span class="badge badge-high">Tinggi</span></td><td>Device pairing, token terbatas, auto-lock/kiosk mode, revoke token, dan audit event</td></tr><tr><td>Informasi rapat sensitif terlihat publik</td><td><span class="badge badge-high">Tinggi</span></td><td>Kebijakan privasi display per tenant/ruangan dan masking agenda/pemesan</td></tr><tr><td>Notifikasi gagal</td><td><span class="badge badge-med">Sedang</span></td><td>Queue, retry, delivery log, monitoring</td></tr><tr><td>Perubahan status layanan menghilangkan data</td><td><span class="badge badge-high">Tinggi</span></td><td>Retention policy, soft restriction, backup/export</td></tr></tbody></table></div><h2 id="16-asumsi-dan-keputusan-yang-masih-harus-ditetapkan">16. Asumsi dan Keputusan yang Masih Harus Ditetapkan</h2><p>Hal-hal berikut belum memiliki nilai/keputusan final dalam bahan sumber dan harus disepakati sebelum implementasi produksi:</p><ol><li>Nominal satu harga Enterprise.</li><li>Siklus penagihan: bulanan, tahunan, atau keduanya dengan harga standar yang ditetapkan.</li><li>Payment gateway dan metode pembayaran.</li><li>Kebijakan grace period dan penangguhan layanan.</li><li>Kebijakan pembatalan booking dan batas waktu perubahan.</li><li>Apakah semua booking memerlukan approval atau hanya kondisi tertentu.</li><li>Jendela waktu check-in dan aturan no-show.</li><li>Batas ukuran file/foto dan retensi dokumen.</li><li>Target SLA, RPO, dan RTO.</li><li>Apakah custom domain tenant diperlukan pada rilis pertama.</li><li>Detail desain UI, browser minimum, dan breakpoint perangkat yang akan didukung.</li><li>Jenis perangkat touchscreen/OS/browser yang akan digunakan untuk Meeting Room Display.</li><li>Apakah booking dari display memerlukan login/identifikasi pengguna, PIN, QR, atau metode verifikasi lain.</li><li>Kebijakan detail privasi informasi rapat pada layar publik.</li><li>Batas waktu refresh fallback dan target latensi pembaruan realtime.</li></ol><h2 id="17-keputusan-final-prd-v11">17. Keputusan Final PRD v1.1</h2><div class="table-wrap"><table><thead><tr><th>Area</th><th>Keputusan</th></tr></thead><tbody><tr><td>Produk</td><td>Meeting Room Management SaaS Platform</td></tr><tr><td>Model arsitektur</td><td>SaaS, multi-tenant</td></tr><tr><td>Tipe layanan</td><td>Enterprise saja</td></tr><tr><td>Harga</td><td>Satu harga standar untuk semua pelanggan; nominal menunggu keputusan bisnis</td></tr><tr><td>Paket Basic/Starter/Professional</td><td>Dihapus</td></tr><tr><td>HRIS Integration</td><td>Dihapus dari ruang lingkup</td></tr><tr><td>API Access pelanggan</td><td>Dihapus dari ruang lingkup</td></tr><tr><td>Feature entitlement berbasis paket</td><td>Tidak digunakan</td></tr><tr><td>Frontend</td><td>Next.js + TypeScript</td></tr><tr><td>Backend</td><td>Node.js + TypeScript + Fastify</td></tr><tr><td>Database</td><td>PostgreSQL (Neon)</td></tr><tr><td>Cache/Queue</td><td>Redis-compatible service</td></tr><tr><td>Platform UI</td><td>Responsive web: desktop, tablet, mobile</td></tr><tr><td>Mobile native</td><td>Tidak termasuk versi ini</td></tr><tr><td>Multi-tenant isolation</td><td><code>tenant_id</code> dan PostgreSQL RLS sebagai pertahanan tambahan</td></tr><tr><td>Billing</td><td>Billing layanan Enterprise, terpisah dari booking</td></tr><tr><td>Meeting Room Display</td><td>Informasi + touchscreen untuk check-in dan booking</td></tr><tr><td>Orientasi display</td><td>Landscape 16:9</td></tr><tr><td>Pairing display</td><td>Satu perangkat display dipasangkan ke satu ruangan; kredensial perangkat terbatas</td></tr><tr><td>Update display</td><td>Realtime melalui WebSocket/Socket.IO atau mekanisme setara, dengan fallback refresh</td></tr></tbody></table></div><hr><div class="doc-end"><strong>Akhir Dokumen — PRD Meeting Room Management SaaS Platform v1.1</strong></div><p>Dokumen ini menjadi baseline kebutuhan produk. Perubahan ruang lingkup, kebijakan bisnis, harga, atau arsitektur setelah persetujuan harus dikelola melalui proses change request dan pembaruan versi PRD.</p>
+    </main>
+  </div>
+
+  <footer>
+    PRD Meeting Room Management SaaS Platform v1.1 · Dokumen Baseline Kebutuhan Produk
+  </footer>
+</body>
+</html>
