@@ -21,6 +21,7 @@ interface ReportData {
   byRoom: Array<{
     roomCode: string;
     roomName: string;
+    building?: string;
     totalBookings: number;
     confirmedCount: number;
     cancelledCount: number;
@@ -30,7 +31,32 @@ interface ReportData {
   byDepartment: Array<{ department: string; count: number }>;
   statusBreakdown: Record<string, number>;
   maintenanceCount: number;
+  maintenanceHistory?: Array<{
+    id: number;
+    roomCode: string;
+    roomName: string;
+    building: string;
+    reason: string;
+    picName: string;
+    startTime: string;
+    endTime: string;
+    status: string;
+  }>;
   totalBookings: number;
+  buildings?: string[];
+  rooms?: Array<{ id: number; code: string; name: string; building: string }>;
+  bookingsExport?: Array<{
+    bookingCode: string;
+    title: string;
+    roomCode: string;
+    roomName: string;
+    organizerName: string;
+    department: string;
+    startTime: string;
+    endTime: string;
+    status: string;
+    attendeeCount: number;
+  }>;
 }
 
 interface MemberRow {
@@ -74,9 +100,27 @@ export const ReportsAndAdminView: React.FC<ReportsAndAdminViewProps> = ({
   const [notice, setNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
   const [loading, setLoading] = useState(false);
 
-  // Reports + Audit
+  // Reports + Audit + Filters
   const [report, setReport] = useState<ReportData | null>(null);
   const [auditLogs, setAuditLogs] = useState<AuditLogDTO[]>([]);
+  const [auditActions, setAuditActions] = useState<string[]>([]);
+  const [auditEntities, setAuditEntities] = useState<string[]>([]);
+  const [repStart, setRepStart] = useState('');
+  const [repEnd, setRepEnd] = useState('');
+  const [repBuilding, setRepBuilding] = useState('ALL');
+  const [repRoomId, setRepRoomId] = useState('ALL');
+  const [repStatus, setRepStatus] = useState('ALL');
+  const [auditSearch, setAuditSearch] = useState('');
+  const [auditActionFilter, setAuditActionFilter] = useState('ALL');
+  const [auditEntityFilter, setAuditEntityFilter] = useState('ALL');
+
+  // Settings Holidays state
+  const [holidays, setHolidays] = useState<Array<{ date: string; name: string }>>([]);
+  const [newHolidayDate, setNewHolidayDate] = useState('');
+  const [newHolidayName, setNewHolidayName] = useState('');
+
+  // Billing Invoice Detail Modal
+  const [selectedInvoice, setSelectedInvoice] = useState<InvoiceDTO | null>(null);
 
   // Users
   const [members, setMembers] = useState<MemberRow[]>([]);
@@ -111,12 +155,28 @@ export const ReportsAndAdminView: React.FC<ReportsAndAdminViewProps> = ({
     setNotice(null);
     try {
       if (section === 'reports') {
+        const repParams = new URLSearchParams();
+        if (repStart) repParams.set('startDate', repStart);
+        if (repEnd) repParams.set('endDate', repEnd);
+        if (repBuilding !== 'ALL') repParams.set('building', repBuilding);
+        if (repRoomId !== 'ALL') repParams.set('roomId', repRoomId);
+        if (repStatus !== 'ALL') repParams.set('status', repStatus);
+
+        const audParams = new URLSearchParams();
+        if (auditSearch.trim()) audParams.set('search', auditSearch.trim());
+        if (auditActionFilter !== 'ALL') audParams.set('action', auditActionFilter);
+        if (auditEntityFilter !== 'ALL') audParams.set('entityType', auditEntityFilter);
+
         const [rep, aud] = await Promise.all([
-          apiFetch<ReportData>('/api/reports'),
-          apiFetch<{ logs: AuditLogDTO[] }>('/api/audit-logs').catch(() => ({ logs: [] })),
+          apiFetch<ReportData>(`/api/reports?${repParams.toString()}`),
+          apiFetch<{ logs: AuditLogDTO[]; availableActions?: string[]; availableEntities?: string[] }>(
+            `/api/audit-logs?${audParams.toString()}`
+          ).catch(() => ({ logs: [], availableActions: [], availableEntities: [] })),
         ]);
         setReport(rep);
         setAuditLogs(aud.logs);
+        if (aud.availableActions) setAuditActions(aud.availableActions);
+        if (aud.availableEntities) setAuditEntities(aud.availableEntities);
       } else if (section === 'users') {
         const res = await apiFetch<{ members: MemberRow[]; invitations: InvitationRow[] }>('/api/users');
         setMembers(res.members);
@@ -130,6 +190,12 @@ export const ReportsAndAdminView: React.FC<ReportsAndAdminViewProps> = ({
         setCompanyAddress(res.tenant.address);
         setBillingEmail(res.tenant.billingContactEmail);
         setSettingsForm(res.settings);
+        try {
+          const parsedH = JSON.parse(res.settings.holidaysJson || '[]');
+          setHolidays(Array.isArray(parsedH) ? parsedH : []);
+        } catch {
+          setHolidays([]);
+        }
       } else if (section === 'billing') {
         const res = await apiFetch<{
           tenant: { name: string; status: TenantStatus; serviceTier: string; billingContactEmail: string };
@@ -171,29 +237,132 @@ export const ReportsAndAdminView: React.FC<ReportsAndAdminViewProps> = ({
             </p>
           </div>
           {report && (
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  downloadCsv(
+                    `ruangsync-utilisasi-${new Date().toISOString().slice(0, 10)}.csv`,
+                    ['Kode Ruang', 'Nama Ruang', 'Total Booking', 'Terkonfirmasi/Selesai', 'Batal', 'No-Show', 'Total Jam'],
+                    report.byRoom.map((r) => [
+                      r.roomCode,
+                      r.roomName,
+                      r.totalBookings,
+                      r.confirmedCount,
+                      r.cancelledCount,
+                      r.noShowCount,
+                      r.totalHours,
+                    ])
+                  )
+                }
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                <Download className="h-3.5 w-3.5" />
+                CSV Utilisasi
+              </button>
+              {report.bookingsExport && report.bookingsExport.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    downloadCsv(
+                      `ruangsync-bookings-${new Date().toISOString().slice(0, 10)}.csv`,
+                      ['Kode', 'Judul', 'Kode Ruang', 'Nama Ruang', 'Pemesan', 'Departemen', 'Mulai', 'Selesai', 'Status', 'Peserta'],
+                      report.bookingsExport!.map((b) => [
+                        b.bookingCode,
+                        b.title,
+                        b.roomCode,
+                        b.roomName,
+                        b.organizerName,
+                        b.department,
+                        b.startTime,
+                        b.endTime,
+                        b.status,
+                        b.attendeeCount,
+                      ])
+                    )
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-[#1D4ED8] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1E40AF] whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  CSV Detail Booking
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Reports Filter Bar (PRD 7.14) */}
+        <div className="grid grid-cols-1 gap-3 rounded-xl border border-slate-200 bg-white p-4 sm:grid-cols-2 lg:grid-cols-6">
+          <div>
+            <label className="mb-1 block text-[11px] font-semibold text-slate-600">Dari Tanggal</label>
+            <input
+              type="date"
+              value={repStart}
+              onChange={(e) => setRepStart(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] font-semibold text-slate-600">Sampai Tanggal</label>
+            <input
+              type="date"
+              value={repEnd}
+              onChange={(e) => setRepEnd(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] font-semibold text-slate-600">Gedung</label>
+            <select
+              value={repBuilding}
+              onChange={(e) => setRepBuilding(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+            >
+              <option value="ALL">Semua Gedung</option>
+              {(report?.buildings || []).map((b) => (
+                <option key={b} value={b}>{b}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] font-semibold text-slate-600">Ruangan</label>
+            <select
+              value={repRoomId}
+              onChange={(e) => setRepRoomId(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+            >
+              <option value="ALL">Semua Ruangan</option>
+              {(report?.rooms || []).map((r) => (
+                <option key={r.id} value={r.id}>{r.code} — {r.name}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] font-semibold text-slate-600">Status Booking</label>
+            <select
+              value={repStatus}
+              onChange={(e) => setRepStatus(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+            >
+              <option value="ALL">Semua Status</option>
+              <option value="CONFIRMED">Confirmed</option>
+              <option value="COMPLETED">Completed</option>
+              <option value="PENDING_APPROVAL">Pending Approval</option>
+              <option value="CANCELLED">Cancelled</option>
+              <option value="REJECTED">Rejected</option>
+              <option value="NO_SHOW">No-Show</option>
+            </select>
+          </div>
+          <div className="flex items-end">
             <button
               type="button"
-              onClick={() =>
-                downloadCsv(
-                  `ruangsync-utilisasi-${new Date().toISOString().slice(0, 10)}.csv`,
-                  ['Kode Ruang', 'Nama Ruang', 'Total Booking', 'Terkonfirmasi/Selesai', 'Batal', 'No-Show', 'Total Jam'],
-                  report.byRoom.map((r) => [
-                    r.roomCode,
-                    r.roomName,
-                    r.totalBookings,
-                    r.confirmedCount,
-                    r.cancelledCount,
-                    r.noShowCount,
-                    r.totalHours,
-                  ])
-                )
-              }
-              className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer"
+              onClick={loadSectionData}
+              disabled={loading}
+              className="w-full rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer"
             >
-              <Download className="h-4 w-4" />
-              Ekspor CSV
+              {loading ? 'Memuat...' : 'Terapkan Filter'}
             </button>
-          )}
+          </div>
         </div>
 
         {notice && (
@@ -262,13 +431,95 @@ export const ReportsAndAdminView: React.FC<ReportsAndAdminViewProps> = ({
           </>
         )}
 
-        {/* Audit Log */}
+        {/* Riwayat Maintenance (PRD 7.14) */}
+        {report?.maintenanceHistory && (
+          <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+            <div className="border-b border-slate-200 px-6 py-4">
+              <h2 className="text-base font-bold text-slate-950">Laporan Riwayat Maintenance ({report.maintenanceHistory.length})</h2>
+              <p className="text-xs text-slate-500">Daftar pemeliharaan ruang rapat sesuai filter periode & lokasi.</p>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full border-collapse text-left text-xs">
+                <thead>
+                  <tr className="border-b border-slate-200 bg-slate-50 font-semibold text-slate-600">
+                    <th className="px-4 py-2.5">Ruangan</th>
+                    <th className="px-4 py-2.5">Alasan</th>
+                    <th className="px-4 py-2.5">PIC</th>
+                    <th className="px-4 py-2.5">Periode</th>
+                    <th className="px-4 py-2.5">Status</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {report.maintenanceHistory.length === 0 ? (
+                    <tr>
+                      <td colSpan={5} className="px-4 py-4 text-center text-slate-500">
+                        Tidak ada catatan maintenance pada periode ini.
+                      </td>
+                    </tr>
+                  ) : (
+                    report.maintenanceHistory.map((m) => (
+                      <tr key={m.id}>
+                        <td className="px-4 py-2.5 font-semibold text-slate-900">{m.roomCode} — {m.roomName}</td>
+                        <td className="px-4 py-2.5 text-slate-700">{m.reason}</td>
+                        <td className="px-4 py-2.5 text-slate-700">{m.picName}</td>
+                        <td className="px-4 py-2.5 font-mono text-slate-500 whitespace-nowrap">
+                          {formatDateTimeID(m.startTime, timezone)} – {formatDateTimeID(m.endTime, timezone)}
+                        </td>
+                        <td className="px-4 py-2.5 font-mono font-semibold text-slate-800">{m.status}</td>
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* Audit Log (PRD 7.15) */}
         <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
-          <div className="border-b border-slate-200 px-6 py-4">
-            <h2 className="text-base font-bold text-slate-950">Audit Log Tenant</h2>
-            <p className="text-xs text-slate-500">
-              Catatan permanen setiap perubahan booking, approval, hak akses, perangkat display, dan konfigurasi.
-            </p>
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 px-6 py-4">
+            <div>
+              <h2 className="text-base font-bold text-slate-950">Audit Log Tenant</h2>
+              <p className="text-xs text-slate-500">
+                Catatan permanen setiap perubahan booking, approval, hak akses, perangkat display, dan konfigurasi.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                type="text"
+                value={auditSearch}
+                onChange={(e) => setAuditSearch(e.target.value)}
+                placeholder="Cari aktor / detail..."
+                className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+              />
+              <select
+                value={auditActionFilter}
+                onChange={(e) => setAuditActionFilter(e.target.value)}
+                className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+              >
+                <option value="ALL">Semua Aksi</option>
+                {auditActions.map((a) => (
+                  <option key={a} value={a}>{a}</option>
+                ))}
+              </select>
+              <select
+                value={auditEntityFilter}
+                onChange={(e) => setAuditEntityFilter(e.target.value)}
+                className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs"
+              >
+                <option value="ALL">Semua Entitas</option>
+                {auditEntities.map((en) => (
+                  <option key={en} value={en}>{en}</option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={loadSectionData}
+                className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer"
+              >
+                Filter
+              </button>
+            </div>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-left text-xs">
@@ -467,6 +718,48 @@ export const ReportsAndAdminView: React.FC<ReportsAndAdminViewProps> = ({
             </div>
           </div>
         )}
+
+        {/* Matriks Role & Permission RBAC (PRD Bab 6 & 7.5) */}
+        <div className="overflow-hidden rounded-xl border border-slate-200 bg-white">
+          <div className="border-b border-slate-200 px-5 py-4">
+            <h3 className="text-sm font-bold text-slate-950">Matriks Hak Akses Role (RBAC)</h3>
+            <p className="text-xs text-slate-500">
+              Seluruh permission diverifikasi di backend pada setiap operasi yang dilindungi (tanpa pembatasan paket tier).
+            </p>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full border-collapse text-left text-xs">
+              <thead>
+                <tr className="border-b border-slate-200 bg-slate-50 font-semibold text-slate-600">
+                  <th className="px-4 py-2.5">Role</th>
+                  <th className="px-4 py-2.5">Booking & Check-in</th>
+                  <th className="px-4 py-2.5">Approval</th>
+                  <th className="px-4 py-2.5">Ruang, Fasilitas & Display</th>
+                  <th className="px-4 py-2.5">Laporan & Audit</th>
+                  <th className="px-4 py-2.5">Pengguna, Settings & Billing</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {[
+                  { role: 'TENANT_ADMIN', b: 'Penuh', ap: 'Ya', rm: 'Penuh', rep: 'Penuh', adm: 'Penuh' },
+                  { role: 'FACILITY_ADMIN', b: 'Penuh', ap: 'Tidak', rm: 'Penuh', rep: 'Laporan', adm: 'Tidak' },
+                  { role: 'APPROVER', b: 'Milik Sendiri', ap: 'Ya', rm: 'Lihat', rep: 'Laporan', adm: 'Tidak' },
+                  { role: 'EMPLOYEE', b: 'Milik Sendiri', ap: 'Tidak', rm: 'Lihat', rep: 'Tidak', adm: 'Tidak' },
+                  { role: 'REPORT_VIEWER', b: 'Lihat', ap: 'Tidak', rm: 'Lihat', rep: 'Penuh', adm: 'Tidak' },
+                ].map((r) => (
+                  <tr key={r.role}>
+                    <td className="px-4 py-2.5 font-mono font-semibold text-slate-900">{r.role}</td>
+                    <td className="px-4 py-2.5 text-slate-700">{r.b}</td>
+                    <td className="px-4 py-2.5 text-slate-700">{r.ap}</td>
+                    <td className="px-4 py-2.5 text-slate-700">{r.rm}</td>
+                    <td className="px-4 py-2.5 text-slate-700">{r.rep}</td>
+                    <td className="px-4 py-2.5 text-slate-700">{r.adm}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
       </div>
     );
   }
@@ -513,6 +806,7 @@ export const ReportsAndAdminView: React.FC<ReportsAndAdminViewProps> = ({
                     autoNoshowEnabled: settingsForm.autoNoshowEnabled,
                     requireApprovalDefault: settingsForm.requireApprovalDefault,
                     holdSlotWhilePending: settingsForm.holdSlotWhilePending,
+                    holidaysJson: JSON.stringify(holidays),
                     defaultDisplayPrivacy: settingsForm.defaultDisplayPrivacy,
                     qrCheckinEnabled: settingsForm.qrCheckinEnabled,
                   }),
@@ -663,6 +957,60 @@ export const ReportsAndAdminView: React.FC<ReportsAndAdminViewProps> = ({
               </label>
             </div>
 
+            {/* Hari Libur Perusahaan (PRD 7.4) */}
+            <div className="border-t border-slate-200 pt-4">
+              <h3 className="text-sm font-bold text-slate-900">Daftar Hari Libur Perusahaan</h3>
+              <p className="text-xs text-slate-500">
+                Catat tanggal libur nasional/perusahaan untuk acuan jadwal operasional tenant.
+              </p>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <input
+                  type="date"
+                  value={newHolidayDate}
+                  onChange={(e) => setNewHolidayDate(e.target.value)}
+                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+                />
+                <input
+                  type="text"
+                  value={newHolidayName}
+                  onChange={(e) => setNewHolidayName(e.target.value)}
+                  placeholder="Nama hari libur (mis. Tahun Baru)"
+                  className="flex-1 min-w-[200px] rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!newHolidayDate || !newHolidayName.trim()) return;
+                    setHolidays((prev) => [...prev, { date: newHolidayDate, name: newHolidayName.trim() }]);
+                    setNewHolidayDate('');
+                    setNewHolidayName('');
+                  }}
+                  className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 cursor-pointer"
+                >
+                  + Tambah Libur
+                </button>
+              </div>
+              {holidays.length > 0 && (
+                <div className="mt-3 flex flex-wrap gap-2">
+                  {holidays.map((h, idx) => (
+                    <span
+                      key={`${h.date}-${idx}`}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1 text-xs text-slate-700"
+                    >
+                      <span className="font-mono font-semibold">{h.date}</span> {h.name}
+                      <button
+                        type="button"
+                        onClick={() => setHolidays((prev) => prev.filter((_, i) => i !== idx))}
+                        className="ml-1 text-slate-400 hover:text-red-600 cursor-pointer"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+
             <div className="flex justify-end border-t border-slate-200 pt-4">
               <button
                 type="submit"
@@ -757,32 +1105,104 @@ export const ReportsAndAdminView: React.FC<ReportsAndAdminViewProps> = ({
                     </span>
                   </td>
                   <td className="px-4 py-3 text-right">
-                    {inv.status !== 'PAID' && (
+                    <div className="inline-flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={async () => {
-                          await apiFetch(`/api/billing/invoices/${inv.id}/pay`, {
-                            method: 'POST',
-                            body: JSON.stringify({}),
-                          });
-                          setNotice({
-                            kind: 'ok',
-                            text: `Pembayaran ${inv.invoiceNumber} terverifikasi idempotent dan layanan aktif.`,
-                          });
-                          loadSectionData();
-                          onRefreshGlobal();
-                        }}
-                        className="rounded-md bg-[#1D4ED8] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1E40AF] cursor-pointer"
+                        onClick={() => setSelectedInvoice(inv)}
+                        className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
                       >
-                        Konfirmasi Pembayaran
+                        Detail
                       </button>
-                    )}
+                      {inv.status !== 'PAID' && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await apiFetch(`/api/billing/invoices/${inv.id}/pay`, {
+                              method: 'POST',
+                              body: JSON.stringify({}),
+                            });
+                            setNotice({
+                              kind: 'ok',
+                              text: `Pembayaran ${inv.invoiceNumber} terverifikasi idempotent dan layanan aktif.`,
+                            });
+                            loadSectionData();
+                            onRefreshGlobal();
+                          }}
+                          className="rounded-md bg-[#1D4ED8] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1E40AF] cursor-pointer"
+                        >
+                          Konfirmasi Pembayaran
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
+
+        {/* Detail & Cetak Invoice Modal (PRD 5.3) */}
+        {selectedInvoice && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+            <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-xl">
+              <div className="flex items-start justify-between border-b border-slate-200 pb-3">
+                <div>
+                  <p className="font-mono text-xs font-semibold text-[#1D4ED8]">{selectedInvoice.invoiceNumber}</p>
+                  <h3 className="text-lg font-bold text-slate-950">Detail Invoice Enterprise</h3>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setSelectedInvoice(null)}
+                  className="rounded p-1 text-slate-500 hover:bg-slate-100 cursor-pointer"
+                >
+                  ×
+                </button>
+              </div>
+              <dl className="mt-4 space-y-2.5 text-sm">
+                <div className="flex justify-between">
+                  <dt className="text-slate-500">Perusahaan</dt>
+                  <dd className="font-semibold text-slate-900">{tenantBillingInfo?.name}</dd>
+                </div>
+                <div className="flex justify-between">
+                  <dt className="text-slate-500">Periode Tagihan</dt>
+                  <dd className="font-medium text-slate-900">{selectedInvoice.billingPeriod}</dd>
+                </div>
+                <div className="flex justify-between">
+                  <dt className="text-slate-500">Metode Pembayaran</dt>
+                  <dd className="font-medium text-slate-900">{selectedInvoice.paymentMethod}</dd>
+                </div>
+                <div className="flex justify-between">
+                  <dt className="text-slate-500">Jatuh Tempo</dt>
+                  <dd className="font-mono text-slate-900">{formatDateID(selectedInvoice.dueAt, timezone)}</dd>
+                </div>
+                <div className="flex justify-between">
+                  <dt className="text-slate-500">Status</dt>
+                  <dd className="font-bold text-slate-900">{selectedInvoice.status}</dd>
+                </div>
+                <div className="flex justify-between border-t border-slate-200 pt-2.5">
+                  <dt className="font-semibold text-slate-900">Total Tagihan</dt>
+                  <dd className="font-mono text-base font-bold text-slate-950">{formatIdr(selectedInvoice.amountIdr)}</dd>
+                </div>
+              </dl>
+              <div className="mt-5 flex justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => window.print()}
+                  className="rounded-lg border border-slate-300 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                >
+                  Cetak / Simpan PDF
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setSelectedInvoice(null)}
+                  className="rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer"
+                >
+                  Tutup
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     );
   }

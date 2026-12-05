@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { onAuthStateChanged, signInWithPopup, signOut } from 'firebase/auth';
 import {
   BarChart3,
   Bell,
@@ -20,8 +19,13 @@ import {
   Wrench,
   X,
 } from 'lucide-react';
-import { auth, googleAuthProvider } from './lib/firebase';
-import { apiFetch, formatTimeID, setActiveTenantId } from './lib/api';
+import {
+  apiFetch,
+  clearStoredSessionToken,
+  formatTimeID,
+  getStoredSessionToken,
+  setActiveTenantId,
+} from './lib/api';
 import { useRealtime } from './lib/useRealtime';
 import { LandingPage } from './components/LandingPage';
 import { MeetingRoomDisplay } from './components/MeetingRoomDisplay';
@@ -29,6 +33,9 @@ import { BookingModal } from './components/BookingModal';
 import { BookingsAndApprovalView } from './components/BookingsAndApprovalView';
 import { RoomsAndFacilitiesView } from './components/RoomsAndFacilitiesView';
 import { ReportsAndAdminView } from './components/ReportsAndAdminView';
+import { AvailabilityCalendarView } from './components/AvailabilityCalendarView';
+import { NotificationCenterView } from './components/NotificationCenterView';
+import { OnboardingWizardModal } from './components/OnboardingWizardModal';
 import type {
   BookingSummaryDTO,
   DisplayDeviceDTO,
@@ -44,11 +51,13 @@ import type {
 
 type NavTab =
   | 'dashboard'
+  | 'availability'
   | 'bookings'
   | 'approvals'
   | 'rooms'
   | 'maintenance'
   | 'displays'
+  | 'notifications'
   | 'reports'
   | 'users'
   | 'settings'
@@ -85,10 +94,10 @@ export default function App() {
   const [activeDisplayToken, setActiveDisplayToken] = useState<string | null>(() =>
     getDisplayTokenFromUrl()
   );
+  const [activeDisplayRoomId, setActiveDisplayRoomId] = useState<number | null>(null);
 
   // Auth & Session state
   const [authReady, setAuthReady] = useState(false);
-  const [signingIn, setSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [memberships, setMemberships] = useState<TenantMembership[]>([]);
@@ -100,6 +109,7 @@ export default function App() {
   const [notifOpen, setNotifOpen] = useState(false);
   const [bookingModalState, setBookingModalState] = useState<{
     open: boolean;
+    editingBooking?: BookingSummaryDTO | null;
     roomId?: number;
     date?: string;
     startTime?: string;
@@ -146,24 +156,25 @@ export default function App() {
         setActiveTenantId(firstId);
         return firstId;
       });
+      return true;
     } catch (err: unknown) {
+      clearStoredSessionToken();
+      setProfile(null);
+      setMemberships([]);
+      setSelectedTenantId(null);
+      setActiveTenantId(null);
       setAuthError(err instanceof Error ? err.message : 'Gagal memuat profil sesi.');
+      return false;
     }
   }, []);
 
   useEffect(() => {
-    const unsub = onAuthStateChanged(auth, async (fbUser) => {
-      if (fbUser) {
-        await loadSession();
-      } else {
-        setProfile(null);
-        setMemberships([]);
-        setSelectedTenantId(null);
-        setActiveTenantId(null);
-      }
+    const token = getStoredSessionToken();
+    if (token) {
+      loadSession().finally(() => setAuthReady(true));
+    } else {
       setAuthReady(true);
-    });
-    return () => unsub();
+    }
   }, [loadSession]);
 
   const activeMembership = memberships.find((m) => m.tenantId === selectedTenantId) || memberships[0];
@@ -222,20 +233,18 @@ export default function App() {
     },
   });
 
-  const handleGoogleSignIn = async () => {
-    setSigningIn(true);
-    setAuthError(null);
+  const handleLogout = async () => {
     try {
-      await signInWithPopup(auth, googleAuthProvider);
-    } catch (err: unknown) {
-      setAuthError(
-        err instanceof Error
-          ? err.message
-          : 'Login Google dibatalkan atau gagal. Silakan coba lagi.'
-      );
-    } finally {
-      setSigningIn(false);
+      await apiFetch('/api/auth/logout', { method: 'POST', tenantId: null });
+    } catch {
+      // ignore
     }
+    clearStoredSessionToken();
+    setProfile(null);
+    setMemberships([]);
+    setSelectedTenantId(null);
+    setActiveTenantId(null);
+    setAuthError(null);
   };
 
   const handleCheckAvailability = async (e: React.FormEvent) => {
@@ -280,15 +289,18 @@ export default function App() {
     }
   };
 
-  // Dedicated 16:9 Meeting Room Display mode (bypasses admin UI completely!)
-  if (activeDisplayToken) {
+  // Dedicated 16:9 Meeting Room Display mode (paired token OR pairless authenticated room view)
+  if (activeDisplayToken || activeDisplayRoomId) {
     return (
       <MeetingRoomDisplay
-        deviceToken={activeDisplayToken}
+        deviceToken={activeDisplayToken || undefined}
+        roomId={activeDisplayRoomId || undefined}
+        tenantId={selectedTenantId}
         onExitPreview={
           profile
             ? () => {
                 setActiveDisplayToken(null);
+                setActiveDisplayRoomId(null);
                 if (window.location.pathname.startsWith('/display/')) {
                   window.history.pushState({}, '', '/');
                 }
@@ -309,7 +321,13 @@ export default function App() {
 
   if (!profile) {
     return (
-      <LandingPage onSignIn={handleGoogleSignIn} signingIn={signingIn} authError={authError} />
+      <LandingPage
+        onAuthenticated={async () => {
+          setAuthError(null);
+          await loadSession();
+        }}
+        authError={authError}
+      />
     );
   }
 
@@ -336,6 +354,7 @@ export default function App() {
         currentRole === 'APPROVER',
       count: pendingApprovalCount,
     },
+    { id: 'availability', label: 'Kalender Ketersediaan', icon: CalendarDays, visible: true },
     { id: 'rooms', label: 'Ruangan & Fasilitas', icon: DoorOpen, visible: true },
     { id: 'maintenance', label: 'Pemeliharaan', icon: Wrench, visible: true },
     {
@@ -343,6 +362,13 @@ export default function App() {
       label: 'Layar Display 16:9',
       icon: Monitor,
       visible: canManageRooms,
+    },
+    {
+      id: 'notifications',
+      label: 'Notifikasi',
+      icon: Bell,
+      visible: true,
+      count: unreadCount,
     },
     {
       id: 'reports',
@@ -473,7 +499,7 @@ export default function App() {
           </div>
           <button
             type="button"
-            onClick={() => signOut(auth)}
+            onClick={handleLogout}
             title="Keluar"
             className="rounded-lg p-2 text-slate-500 hover:bg-slate-100 hover:text-slate-900 cursor-pointer"
           >
@@ -839,6 +865,29 @@ export default function App() {
             </div>
           )}
 
+          {activeTab === 'availability' && (
+            <AvailabilityCalendarView
+              rooms={rooms}
+              facilities={facilities}
+              bookings={bookings}
+              maintenances={maintenances}
+              timezone={timezone}
+              operatingStart={dashboard?.settings.operatingStart || '08:00'}
+              operatingEnd={dashboard?.settings.operatingEnd || '18:00'}
+              onQuickBook={(roomId, date, startTime, endTime) =>
+                setBookingModalState({ open: true, roomId, date, startTime, endTime })
+              }
+            />
+          )}
+
+          {activeTab === 'notifications' && (
+            <NotificationCenterView
+              notifications={notifications}
+              timezone={timezone}
+              onRefresh={loadWorkspaceData}
+            />
+          )}
+
           {(activeTab === 'bookings' || activeTab === 'approvals') && (
             <BookingsAndApprovalView
               mode={activeTab}
@@ -848,6 +897,7 @@ export default function App() {
               userRole={currentRole}
               onRefresh={loadWorkspaceData}
               onOpenNewBooking={(roomId) => setBookingModalState({ open: true, roomId })}
+              onEditBooking={(booking) => setBookingModalState({ open: true, editingBooking: booking })}
             />
           )}
 
@@ -863,6 +913,7 @@ export default function App() {
               canManage={canManageRooms}
               onRefresh={loadWorkspaceData}
               onLaunchDisplay={(token) => setActiveDisplayToken(token)}
+              onLaunchRoomDisplay={(roomId) => setActiveDisplayRoomId(roomId)}
             />
           )}
 
@@ -888,6 +939,7 @@ export default function App() {
       {bookingModalState.open && (
         <BookingModal
           rooms={rooms}
+          editingBooking={bookingModalState.editingBooking}
           initialRoomId={bookingModalState.roomId}
           initialDate={bookingModalState.date}
           initialStartTime={bookingModalState.startTime}
@@ -897,77 +949,16 @@ export default function App() {
         />
       )}
 
-      {/* Tenant Onboarding Modal (PRD 7.2) */}
+      {/* Tenant Onboarding Wizard (PRD 7.2 & 11.1) */}
       {onboardingModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
-          <div className="w-full max-w-md rounded-xl border border-slate-200 bg-white p-6 shadow-xl">
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="text-lg font-bold text-slate-950">Daftarkan Workspace Perusahaan</h2>
-              <button
-                type="button"
-                onClick={() => setOnboardingModalOpen(false)}
-                className="rounded p-1 text-slate-500 hover:bg-slate-100 cursor-pointer"
-              >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <p className="text-xs text-slate-600">
-              Setiap perusahaan memperoleh lingkungan data terisolasi (multi-tenant) dengan layanan penuh RuangSync Enterprise.
-            </p>
-            <form onSubmit={handleCreateTenantWorkspace} className="mt-4 space-y-4">
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Nama Perusahaan</label>
-                <input
-                  type="text"
-                  required
-                  value={newCompanyName}
-                  onChange={(e) => {
-                    setNewCompanyName(e.target.value);
-                    setNewCompanySlug(
-                      e.target.value
-                        .toLowerCase()
-                        .replace(/[^a-z0-9]+/g, '-')
-                        .replace(/^-|-$/g, '')
-                    );
-                  }}
-                  placeholder="Contoh: PT Sinar Karya Digital"
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">Slug Unik Perusahaan</label>
-                <input
-                  type="text"
-                  required
-                  value={newCompanySlug}
-                  onChange={(e) => setNewCompanySlug(e.target.value)}
-                  placeholder="sinar-karya-digital"
-                  className="w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm"
-                />
-              </div>
-              {onboardingError && (
-                <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
-                  {onboardingError}
-                </div>
-              )}
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setOnboardingModalOpen(false)}
-                  className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 cursor-pointer"
-                >
-                  Batal
-                </button>
-                <button
-                  type="submit"
-                  className="rounded-lg bg-[#1D4ED8] px-4 py-2 text-sm font-semibold text-white hover:bg-[#1E40AF] cursor-pointer"
-                >
-                  Buat Workspace Enterprise
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
+        <OnboardingWizardModal
+          onClose={() => setOnboardingModalOpen(false)}
+          onCompleted={async (newTenantId) => {
+            await loadSession();
+            setSelectedTenantId(newTenantId);
+            setActiveTenantId(newTenantId);
+          }}
+        />
       )}
     </div>
   );

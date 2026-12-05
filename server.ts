@@ -4,7 +4,7 @@ import crypto from 'crypto';
 import express from 'express';
 import { createServer as createViteServer } from 'vite';
 import { z } from 'zod';
-import { and, asc, desc, eq, gt, inArray, lt } from 'drizzle-orm';
+import { and, asc, desc, eq, gt, gte, inArray, lt, lte, ne } from 'drizzle-orm';
 import { db } from './src/db/index.ts';
 import {
   auditLogs,
@@ -28,6 +28,8 @@ import {
 } from './src/db/schema.ts';
 import {
   type AuthRequest,
+  createUserSession,
+  hashPassword,
   rateLimit,
   requireActiveTenantWrite,
   requireAuth,
@@ -35,6 +37,9 @@ import {
   requirePlatformSuperAdmin,
   requireRole,
   requireTenantContext,
+  revokeAllUserSessions,
+  revokeSessionToken,
+  verifyPassword,
 } from './src/middleware/auth.ts';
 import { attachRealtimeServer, broadcastTenantEvent, notifyDisplayRevoked } from './src/server/realtime.ts';
 import {
@@ -51,7 +56,7 @@ import {
 } from './src/server/service.ts';
 import type { BookingStatus } from './src/shared/types.ts';
 
-const PORT = Number(process.env.PORT) || 3000;
+const PORT = Number(process.env.PORT) || 3006;
 
 async function startServer() {
   const app = express();
@@ -67,8 +72,193 @@ async function startServer() {
   });
 
   // =========================================================================
-  // 1. AUTH & SESSION BOOTSTRAP (Multi-Tenant Membership + Auto-Onboarding)
+  // 1. AUTH & SESSION BOOTSTRAP (Native Email/Password + DB Sessions, PRD 7.3)
   // =========================================================================
+  const registerSchema = z.object({
+    fullName: z.string().trim().min(2, 'Nama lengkap minimal 2 karakter.').max(120),
+    email: z.string().trim().email('Format email tidak valid.').max(150),
+    password: z.string().min(6, 'Password minimal 6 karakter.').max(128),
+  });
+
+  app.post('/api/auth/register', rateLimit(15, 60_000), async (req, res) => {
+    const parsed = registerSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Data registrasi tidak valid.' });
+    }
+    try {
+      const normalizedEmail = parsed.data.email.toLowerCase();
+      const existing = await db.select().from(users).where(eq(users.email, normalizedEmail)).limit(1);
+      if (existing.length > 0 && existing[0].passwordHash) {
+        return res.status(409).json({ error: 'Email sudah terdaftar. Silakan masuk dengan password Anda.' });
+      }
+
+      const passwordHash = hashPassword(parsed.data.password);
+      const ownerEmail = (process.env.PLATFORM_OWNER_EMAIL || '').trim().toLowerCase();
+      const shouldBeSuperAdmin = Boolean(ownerEmail) && normalizedEmail === ownerEmail;
+
+      let dbUser;
+      if (existing.length > 0) {
+        const [updated] = await db
+          .update(users)
+          .set({
+            fullName: parsed.data.fullName,
+            passwordHash,
+            isPlatformSuperAdmin: existing[0].isPlatformSuperAdmin || shouldBeSuperAdmin,
+            updatedAt: new Date(),
+          })
+          .where(eq(users.id, existing[0].id))
+          .returning();
+        dbUser = updated;
+      } else {
+        const anyUser = await db.select({ id: users.id }).from(users).limit(1);
+        const isFirstUser = anyUser.length === 0;
+        const [created] = await db
+          .insert(users)
+          .values({
+            uid: `usr_${crypto.randomBytes(12).toString('hex')}`,
+            email: normalizedEmail,
+            passwordHash,
+            fullName: parsed.data.fullName,
+            avatarUrl: '',
+            isPlatformSuperAdmin: shouldBeSuperAdmin || isFirstUser,
+          })
+          .returning();
+        dbUser = created;
+      }
+
+      const session = await createUserSession(dbUser.id, {
+        userAgent: req.headers['user-agent'] || '',
+        ipAddress: req.ip || '',
+      });
+
+      await writeAuditLog({
+        tenantId: null,
+        actorUserId: dbUser.id,
+        actorEmail: dbUser.email,
+        action: 'AUTH_REGISTER',
+        entityType: 'user',
+        entityId: dbUser.id,
+        metadata: { ip: req.ip || '' },
+      });
+
+      return res.status(201).json({
+        token: session.token,
+        expiresAt: session.expiresAt.toISOString(),
+        user: {
+          id: dbUser.id,
+          uid: dbUser.uid,
+          email: dbUser.email,
+          fullName: dbUser.fullName,
+          avatarUrl: dbUser.avatarUrl,
+          isPlatformSuperAdmin: dbUser.isPlatformSuperAdmin,
+        },
+      });
+    } catch (error) {
+      console.error('POST /api/auth/register failed:', error);
+      return res.status(500).json({ error: 'Gagal mendaftarkan akun baru.' });
+    }
+  });
+
+  const loginSchema = z.object({
+    email: z.string().trim().email('Format email tidak valid.'),
+    password: z.string().min(1, 'Password wajib diisi.'),
+  });
+
+  app.post('/api/auth/login', rateLimit(20, 60_000), async (req, res) => {
+    const parsed = loginSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({ error: parsed.error.issues[0]?.message || 'Email atau password tidak valid.' });
+    }
+    try {
+      const normalizedEmail = parsed.data.email.toLowerCase();
+      const [dbUser] = await db.select().from(users).where(eq(users.email, normalizedEmail)).limit(1);
+      if (!dbUser || !verifyPassword(parsed.data.password, dbUser.passwordHash)) {
+        return res.status(401).json({ error: 'Email atau password tidak sesuai.' });
+      }
+
+      const session = await createUserSession(dbUser.id, {
+        userAgent: req.headers['user-agent'] || '',
+        ipAddress: req.ip || '',
+      });
+
+      await writeAuditLog({
+        tenantId: null,
+        actorUserId: dbUser.id,
+        actorEmail: dbUser.email,
+        action: 'AUTH_LOGIN',
+        entityType: 'user',
+        entityId: dbUser.id,
+        metadata: { ip: req.ip || '' },
+      });
+
+      return res.json({
+        token: session.token,
+        expiresAt: session.expiresAt.toISOString(),
+        user: {
+          id: dbUser.id,
+          uid: dbUser.uid,
+          email: dbUser.email,
+          fullName: dbUser.fullName,
+          avatarUrl: dbUser.avatarUrl,
+          isPlatformSuperAdmin: dbUser.isPlatformSuperAdmin,
+        },
+      });
+    } catch (error) {
+      console.error('POST /api/auth/login failed:', error);
+      return res.status(500).json({ error: 'Gagal memproses login.' });
+    }
+  });
+
+  app.post('/api/auth/logout', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const token = (req.headers.authorization || '').slice(7).trim();
+      await revokeSessionToken(token);
+      return res.json({ ok: true });
+    } catch {
+      return res.status(500).json({ error: 'Gagal logout.' });
+    }
+  });
+
+  app.post('/api/auth/logout-all', requireAuth, async (req: AuthRequest, res) => {
+    try {
+      await revokeAllUserSessions(req.authUser!.id);
+      return res.json({ ok: true });
+    } catch {
+      return res.status(500).json({ error: 'Gagal mencabut semua sesi.' });
+    }
+  });
+
+  app.post('/api/auth/change-password', requireAuth, async (req: AuthRequest, res) => {
+    const currentPassword = typeof req.body?.currentPassword === 'string' ? req.body.currentPassword : '';
+    const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
+    if (newPassword.length < 6) {
+      return res.status(400).json({ error: 'Password baru minimal 6 karakter.' });
+    }
+    try {
+      const [dbUser] = await db.select().from(users).where(eq(users.id, req.authUser!.id)).limit(1);
+      if (!dbUser || !verifyPassword(currentPassword, dbUser.passwordHash)) {
+        return res.status(400).json({ error: 'Password saat ini tidak sesuai.' });
+      }
+      await db
+        .update(users)
+        .set({ passwordHash: hashPassword(newPassword), updatedAt: new Date() })
+        .where(eq(users.id, dbUser.id));
+
+      await writeAuditLog({
+        tenantId: null,
+        actorUserId: dbUser.id,
+        actorEmail: dbUser.email,
+        action: 'AUTH_PASSWORD_CHANGED',
+        entityType: 'user',
+        entityId: dbUser.id,
+      });
+
+      return res.json({ ok: true });
+    } catch {
+      return res.status(500).json({ error: 'Gagal mengubah password.' });
+    }
+  });
+
   app.get('/api/me', rateLimit(60, 60_000), requireAuth, async (req: AuthRequest, res) => {
     try {
       const user = req.authUser!;
@@ -294,6 +484,7 @@ async function startServer() {
     holdSlotWhilePending: z.boolean().optional(),
     defaultDisplayPrivacy: z.enum(['FULL', 'MASK_TITLE', 'MASK_ALL']).optional(),
     qrCheckinEnabled: z.boolean().optional(),
+    holidaysJson: z.string().max(10_000).optional(),
   });
 
   app.put(
@@ -340,6 +531,7 @@ async function startServer() {
             ...(d.holdSlotWhilePending !== undefined ? { holdSlotWhilePending: d.holdSlotWhilePending } : {}),
             ...(d.defaultDisplayPrivacy ? { defaultDisplayPrivacy: d.defaultDisplayPrivacy } : {}),
             ...(d.qrCheckinEnabled !== undefined ? { qrCheckinEnabled: d.qrCheckinEnabled } : {}),
+            ...(d.holidaysJson !== undefined ? { holidaysJson: d.holidaysJson } : {}),
             updatedAt: new Date(),
           })
           .where(eq(tenantSettings.tenantId, tenantId))
@@ -616,6 +808,119 @@ async function startServer() {
     }
   );
 
+  // Room Categories CRUD (PRD 4.1 & 7.6)
+  const roomCategorySchema = z.object({
+    name: z.string().trim().min(2).max(80),
+    description: z.string().trim().max(300).default(''),
+    requiresApprovalDefault: z.boolean().default(false),
+  });
+
+  app.post(
+    '/api/room-categories',
+    requireAuth,
+    requireTenantContext,
+    requireActiveTenantWrite,
+    requireRole(['TENANT_ADMIN', 'FACILITY_ADMIN']),
+    async (req: AuthRequest, res) => {
+      const parsed = roomCategorySchema.safeParse(req.body);
+      if (!parsed.success) return res.status(400).json({ error: 'Data kategori ruangan tidak valid.' });
+      try {
+        const tenantId = req.tenantId!;
+        const [cat] = await db
+          .insert(roomCategories)
+          .values({
+            tenantId,
+            name: parsed.data.name,
+            description: parsed.data.description,
+            requiresApprovalDefault: parsed.data.requiresApprovalDefault,
+          })
+          .returning();
+        await writeAuditLog({
+          tenantId,
+          actorUserId: req.authUser!.id,
+          actorEmail: req.authUser!.email,
+          action: 'ROOM_CATEGORY_CREATED',
+          entityType: 'room_category',
+          entityId: cat.id,
+          metadata: { name: cat.name },
+        });
+        return res.status(201).json({ category: cat });
+      } catch {
+        return res.status(500).json({ error: 'Gagal menambahkan kategori ruangan.' });
+      }
+    }
+  );
+
+  app.put(
+    '/api/room-categories/:id',
+    requireAuth,
+    requireTenantContext,
+    requireActiveTenantWrite,
+    requireRole(['TENANT_ADMIN', 'FACILITY_ADMIN']),
+    async (req: AuthRequest, res) => {
+      const catId = Number(req.params.id);
+      const parsed = roomCategorySchema.partial().safeParse(req.body);
+      if (!Number.isInteger(catId) || !parsed.success) {
+        return res.status(400).json({ error: 'Data kategori ruangan tidak valid.' });
+      }
+      try {
+        const tenantId = req.tenantId!;
+        const [updated] = await db
+          .update(roomCategories)
+          .set(parsed.data)
+          .where(and(eq(roomCategories.id, catId), eq(roomCategories.tenantId, tenantId)))
+          .returning();
+        if (!updated) return res.status(404).json({ error: 'Kategori ruangan tidak ditemukan.' });
+        await writeAuditLog({
+          tenantId,
+          actorUserId: req.authUser!.id,
+          actorEmail: req.authUser!.email,
+          action: 'ROOM_CATEGORY_UPDATED',
+          entityType: 'room_category',
+          entityId: updated.id,
+          metadata: { name: updated.name },
+        });
+        return res.json({ category: updated });
+      } catch {
+        return res.status(500).json({ error: 'Gagal memperbarui kategori ruangan.' });
+      }
+    }
+  );
+
+  app.delete(
+    '/api/room-categories/:id',
+    requireAuth,
+    requireTenantContext,
+    requireActiveTenantWrite,
+    requireRole(['TENANT_ADMIN', 'FACILITY_ADMIN']),
+    async (req: AuthRequest, res) => {
+      const catId = Number(req.params.id);
+      if (!Number.isInteger(catId)) {
+        return res.status(400).json({ error: 'ID kategori tidak valid.' });
+      }
+      try {
+        const tenantId = req.tenantId!;
+        const [deleted] = await db
+          .delete(roomCategories)
+          .where(and(eq(roomCategories.id, catId), eq(roomCategories.tenantId, tenantId)))
+          .returning();
+        if (!deleted) return res.status(404).json({ error: 'Kategori ruangan tidak ditemukan.' });
+        await writeAuditLog({
+          tenantId,
+          actorUserId: req.authUser!.id,
+          actorEmail: req.authUser!.email,
+          action: 'ROOM_CATEGORY_DELETED',
+          entityType: 'room_category',
+          entityId: deleted.id,
+          metadata: { name: deleted.name },
+        });
+        return res.json({ ok: true });
+      } catch {
+        return res.status(500).json({ error: 'Gagal menghapus kategori ruangan.' });
+      }
+    }
+  );
+
   // =========================================================================
   // 4. AVAILABILITY & BOOKINGS (7.8, 7.9, 7.10, 7.11)
   // =========================================================================
@@ -757,6 +1062,196 @@ async function startServer() {
         return res.status(201).json({ booking });
       } catch (error: unknown) {
         const msg = error instanceof Error ? error.message : 'Gagal membuat booking.';
+        return res.status(409).json({ error: msg });
+      }
+    }
+  );
+
+  // Booking detail with approval history & checkin (PRD 7.9)
+  app.get(
+    '/api/bookings/:id',
+    requireAuth,
+    requireTenantContext,
+    async (req: AuthRequest, res) => {
+      const bookingId = Number(req.params.id);
+      if (!Number.isInteger(bookingId)) return res.status(400).json({ error: 'ID booking tidak valid.' });
+      try {
+        const tenantId = req.tenantId!;
+        const [booking] = await db
+          .select()
+          .from(bookings)
+          .where(and(eq(bookings.id, bookingId), eq(bookings.tenantId, tenantId)))
+          .limit(1);
+        if (!booking) return res.status(404).json({ error: 'Booking tidak ditemukan.' });
+
+        const [room, approvals, [checkin]] = await Promise.all([
+          db.select().from(rooms).where(eq(rooms.id, booking.roomId)).limit(1),
+          db
+            .select()
+            .from(bookingApprovals)
+            .where(and(eq(bookingApprovals.tenantId, tenantId), eq(bookingApprovals.bookingId, bookingId)))
+            .orderBy(desc(bookingApprovals.decidedAt)),
+          db
+            .select()
+            .from(bookingCheckins)
+            .where(and(eq(bookingCheckins.tenantId, tenantId), eq(bookingCheckins.bookingId, bookingId)))
+            .limit(1),
+        ]);
+
+        let attendees: string[] = [];
+        try {
+          const parsed = JSON.parse(booking.attendeesJson || '[]');
+          if (Array.isArray(parsed)) attendees = parsed;
+        } catch {
+          attendees = [];
+        }
+
+        return res.json({
+          booking: {
+            ...booking,
+            roomName: room[0]?.name || '',
+            roomCode: room[0]?.code || '',
+            roomFloor: room[0]?.floor || '',
+            attendees,
+            approvals,
+            checkin: checkin || null,
+          },
+        });
+      } catch {
+        return res.status(500).json({ error: 'Gagal memuat detail booking.' });
+      }
+    }
+  );
+
+  // Edit / Reschedule booking (PRD 7.9)
+  app.put(
+    '/api/bookings/:id',
+    requireAuth,
+    requireTenantContext,
+    requireActiveTenantWrite,
+    async (req: AuthRequest, res) => {
+      const bookingId = Number(req.params.id);
+      const parsed = createBookingSchema.safeParse(req.body);
+      if (!Number.isInteger(bookingId) || !parsed.success) {
+        return res.status(400).json({ error: 'Data perubahan booking tidak valid.' });
+      }
+      try {
+        const tenantId = req.tenantId!;
+        const user = req.authUser!;
+        const startTime = new Date(parsed.data.startTime);
+        const endTime = new Date(parsed.data.endTime);
+        if (isNaN(startTime.getTime()) || isNaN(endTime.getTime()) || startTime >= endTime) {
+          return res.status(400).json({ error: 'Waktu mulai harus lebih awal daripada waktu selesai.' });
+        }
+
+        const updated = await db.transaction(async (tx) => {
+          const [existing] = await tx
+            .select()
+            .from(bookings)
+            .where(and(eq(bookings.id, bookingId), eq(bookings.tenantId, tenantId)))
+            .limit(1);
+          if (!existing) throw new Error('Booking tidak ditemukan.');
+
+          const canEditAny =
+            user.isPlatformSuperAdmin || req.tenantRole === 'TENANT_ADMIN' || req.tenantRole === 'FACILITY_ADMIN';
+          if (!canEditAny && existing.userId !== user.id) {
+            throw new Error('Anda hanya dapat mengubah booking milik Anda sendiri.');
+          }
+          if (!['CONFIRMED', 'PENDING_APPROVAL'].includes(existing.status)) {
+            throw new Error('Hanya booking aktif atau menunggu approval yang dapat diubah.');
+          }
+
+          const [room] = await tx
+            .select()
+            .from(rooms)
+            .where(and(eq(rooms.id, parsed.data.roomId), eq(rooms.tenantId, tenantId)))
+            .limit(1);
+          if (!room) throw new Error('Ruangan tidak ditemukan.');
+          if (room.status !== 'ACTIVE') throw new Error('Ruangan sedang nonaktif atau maintenance.');
+          if (parsed.data.attendeeCount > room.capacity) {
+            throw new Error(`Jumlah peserta melebihi kapasitas ruangan (${room.capacity} orang).`);
+          }
+
+          const [settings] = await tx
+            .select()
+            .from(tenantSettings)
+            .where(eq(tenantSettings.tenantId, tenantId))
+            .limit(1);
+
+          const blockingStatuses =
+            settings?.holdSlotWhilePending !== false ? ['CONFIRMED', 'PENDING_APPROVAL'] : ['CONFIRMED'];
+
+          const overlapBookings = await tx
+            .select({ id: bookings.id, bookingCode: bookings.bookingCode })
+            .from(bookings)
+            .where(
+              and(
+                eq(bookings.tenantId, tenantId),
+                eq(bookings.roomId, parsed.data.roomId),
+                ne(bookings.id, bookingId),
+                inArray(bookings.status, blockingStatuses),
+                lt(bookings.startTime, endTime),
+                gt(bookings.endTime, startTime)
+              )
+            )
+            .limit(1);
+          if (overlapBookings.length > 0) {
+            throw new Error(`Jadwal baru bentrok dengan booking ${overlapBookings[0].bookingCode}.`);
+          }
+
+          const overlapMaint = await tx
+            .select({ id: roomMaintenance.id, reason: roomMaintenance.reason })
+            .from(roomMaintenance)
+            .where(
+              and(
+                eq(roomMaintenance.tenantId, tenantId),
+                eq(roomMaintenance.roomId, parsed.data.roomId),
+                inArray(roomMaintenance.status, ['SCHEDULED', 'IN_PROGRESS']),
+                lt(roomMaintenance.startTime, endTime),
+                gt(roomMaintenance.endTime, startTime)
+              )
+            )
+            .limit(1);
+          if (overlapMaint.length > 0) {
+            throw new Error(`Jadwal baru bentrok dengan pemeliharaan: ${overlapMaint[0].reason}.`);
+          }
+
+          const needsApproval = room.requiresApproval || Boolean(settings?.requireApprovalDefault);
+          const nextStatus = needsApproval ? 'PENDING_APPROVAL' : 'CONFIRMED';
+
+          const [saved] = await tx
+            .update(bookings)
+            .set({
+              roomId: parsed.data.roomId,
+              title: parsed.data.title,
+              description: parsed.data.description || '',
+              startTime,
+              endTime,
+              attendeeCount: parsed.data.attendeeCount,
+              attendeesJson: JSON.stringify(parsed.data.attendees || []),
+              department: parsed.data.department || existing.department,
+              status: nextStatus,
+              updatedAt: new Date(),
+            })
+            .where(eq(bookings.id, bookingId))
+            .returning();
+
+          return saved;
+        });
+
+        await writeAuditLog({
+          tenantId,
+          actorUserId: user.id,
+          actorEmail: user.email,
+          action: 'BOOKING_UPDATED',
+          entityType: 'booking',
+          entityId: updated.id,
+          metadata: { bookingCode: updated.bookingCode, roomId: updated.roomId },
+        });
+        broadcastTenantEvent(tenantId, { type: 'booking:updated', roomId: updated.roomId, entityId: updated.id });
+        return res.json({ booking: updated });
+      } catch (error: unknown) {
+        const msg = error instanceof Error ? error.message : 'Gagal mengubah booking.';
         return res.status(409).json({ error: msg });
       }
     }
@@ -1450,6 +1945,96 @@ async function startServer() {
     }
   });
 
+  // Pairless Display Mode (Authenticated session preview / direct room display without device pairing)
+  app.get('/api/rooms/:id/display/state', requireAuth, requireTenantContext, async (req: AuthRequest, res) => {
+    const roomId = Number(req.params.id);
+    if (!Number.isInteger(roomId)) return res.status(400).json({ error: 'ID ruangan tidak valid.' });
+    try {
+      const payload = await buildDisplayPayload(req.tenantId!, roomId);
+      res.setHeader('Cache-Control', 'no-store');
+      return res.json(payload);
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : 'Gagal memuat status layar ruangan.';
+      return res.status(404).json({ error: msg });
+    }
+  });
+
+  app.post(
+    '/api/rooms/:id/display/checkin',
+    requireAuth,
+    requireTenantContext,
+    requireActiveTenantWrite,
+    async (req: AuthRequest, res) => {
+      const roomId = Number(req.params.id);
+      const parsed = displayCheckinSchema.safeParse(req.body);
+      if (!Number.isInteger(roomId) || !parsed.success) {
+        return res.status(400).json({ error: 'Masukkan PIN check-in 4 digit yang valid.' });
+      }
+      try {
+        const checkin = await validateAndPerformCheckin({
+          tenantId: req.tenantId!,
+          bookingId: parsed.data.bookingId,
+          actorUserId: req.authUser!.id,
+          actorName: req.authUser!.fullName,
+          actorEmail: req.authUser!.email,
+          method: 'TOUCHSCREEN',
+          expectedRoomId: roomId,
+          pin: parsed.data.pin,
+        });
+        return res.json({ checkin });
+      } catch (error: unknown) {
+        const msg = error instanceof Error ? error.message : 'Check-in gagal.';
+        return res.status(400).json({ error: msg });
+      }
+    }
+  );
+
+  app.post(
+    '/api/rooms/:id/display/book',
+    requireAuth,
+    requireTenantContext,
+    requireActiveTenantWrite,
+    async (req: AuthRequest, res) => {
+      const roomId = Number(req.params.id);
+      const parsed = displayBookingSchema.safeParse(req.body);
+      if (!Number.isInteger(roomId) || !parsed.success) {
+        return res.status(400).json({ error: parsed.error?.issues[0]?.message || 'Data booking tidak valid.' });
+      }
+      try {
+        const startTime = parsed.data.startTime ? new Date(parsed.data.startTime) : new Date();
+        const endTime = new Date(startTime.getTime() + parsed.data.durationMinutes * 60_000);
+        const booking = await createBookingTransactional({
+          tenantId: req.tenantId!,
+          roomId,
+          userId: req.authUser!.id,
+          organizerName: parsed.data.organizerName,
+          organizerEmail: parsed.data.organizerEmail,
+          department: 'Walk-in Touchscreen',
+          title: parsed.data.title,
+          description: 'Booking langsung melalui layar Meeting Room Display 16:9',
+          startTime,
+          endTime,
+          attendeeCount: parsed.data.attendeeCount,
+          attendees: [parsed.data.organizerName],
+          source: 'DISPLAY',
+        });
+        return res.status(201).json({
+          booking: {
+            id: booking.id,
+            bookingCode: booking.bookingCode,
+            status: booking.status,
+            checkinPin: booking.checkinPin,
+            startTime: booking.startTime.toISOString(),
+            endTime: booking.endTime.toISOString(),
+          },
+        });
+      } catch (error: unknown) {
+        const msg = error instanceof Error ? error.message : 'Booking dari layar gagal.';
+        return res.status(409).json({ error: msg });
+      }
+    }
+  );
+
   // =========================================================================
   // 7. USER MANAGEMENT & RBAC (7.5)
   // =========================================================================
@@ -1650,17 +2235,49 @@ async function startServer() {
     async (req: AuthRequest, res) => {
       try {
         const tenantId = req.tenantId!;
-        const [roomList, bookingList, maintList] = await Promise.all([
+        const startDate = typeof req.query.startDate === 'string' && req.query.startDate ? new Date(`${req.query.startDate}T00:00:00`) : null;
+        const endDate = typeof req.query.endDate === 'string' && req.query.endDate ? new Date(`${req.query.endDate}T23:59:59`) : null;
+        const buildingFilter = typeof req.query.building === 'string' && req.query.building !== 'ALL' ? req.query.building : '';
+        const roomIdFilter = req.query.roomId && req.query.roomId !== 'ALL' ? Number(req.query.roomId) : null;
+        const statusFilter = typeof req.query.status === 'string' && req.query.status !== 'ALL' ? req.query.status : '';
+
+        const [roomList, allBookings, maintList] = await Promise.all([
           getTenantRoomsWithLiveState(tenantId),
           listBookingsDetailed(tenantId),
           db
-            .select({ maint: roomMaintenance, roomName: rooms.name })
+            .select({ maint: roomMaintenance, roomName: rooms.name, roomCode: rooms.code, building: rooms.building })
             .from(roomMaintenance)
             .innerJoin(rooms, eq(roomMaintenance.roomId, rooms.id))
-            .where(eq(roomMaintenance.tenantId, tenantId)),
+            .where(eq(roomMaintenance.tenantId, tenantId))
+            .orderBy(desc(roomMaintenance.startTime)),
         ]);
 
-        const byRoom = roomList.map((r) => {
+        const filteredRooms = roomList.filter((r) => {
+          if (buildingFilter && r.building !== buildingFilter) return false;
+          if (roomIdFilter && r.id !== roomIdFilter) return false;
+          return true;
+        });
+        const allowedRoomIds = new Set(filteredRooms.map((r) => r.id));
+
+        const bookingList = allBookings.filter((b) => {
+          if (!allowedRoomIds.has(b.roomId)) return false;
+          if (statusFilter && b.status !== statusFilter) return false;
+          const st = new Date(b.startTime);
+          if (startDate && !isNaN(startDate.getTime()) && st < startDate) return false;
+          if (endDate && !isNaN(endDate.getTime()) && st > endDate) return false;
+          return true;
+        });
+
+        const filteredMaint = maintList.filter((m) => {
+          if (buildingFilter && m.building !== buildingFilter) return false;
+          if (roomIdFilter && m.maint.roomId !== roomIdFilter) return false;
+          const st = new Date(m.maint.startTime);
+          if (startDate && !isNaN(startDate.getTime()) && st < startDate) return false;
+          if (endDate && !isNaN(endDate.getTime()) && st > endDate) return false;
+          return true;
+        });
+
+        const byRoom = filteredRooms.map((r) => {
           const rb = bookingList.filter((b) => b.roomId === r.id);
           const confirmed = rb.filter((b) => b.status === 'CONFIRMED' || b.status === 'COMPLETED');
           const totalMinutes = confirmed.reduce(
@@ -1670,6 +2287,7 @@ async function startServer() {
           return {
             roomCode: r.code,
             roomName: r.name,
+            building: r.building,
             totalBookings: rb.length,
             confirmedCount: confirmed.length,
             cancelledCount: rb.filter((b) => b.status === 'CANCELLED').length,
@@ -1695,12 +2313,39 @@ async function startServer() {
           NO_SHOW: bookingList.filter((b) => b.status === 'NO_SHOW').length,
         };
 
+        const maintenanceHistory = filteredMaint.map((m) => ({
+          id: m.maint.id,
+          roomCode: m.roomCode,
+          roomName: m.roomName,
+          building: m.building,
+          reason: m.maint.reason,
+          picName: m.maint.picName,
+          startTime: m.maint.startTime.toISOString(),
+          endTime: m.maint.endTime.toISOString(),
+          status: m.maint.status,
+        }));
+
         return res.json({
           byRoom,
           byDepartment,
           statusBreakdown,
-          maintenanceCount: maintList.length,
+          maintenanceCount: maintenanceHistory.length,
+          maintenanceHistory,
           totalBookings: bookingList.length,
+          buildings: Array.from(new Set(roomList.map((r) => r.building))).sort(),
+          rooms: roomList.map((r) => ({ id: r.id, code: r.code, name: r.name, building: r.building })),
+          bookingsExport: bookingList.map((b) => ({
+            bookingCode: b.bookingCode,
+            title: b.title,
+            roomCode: b.roomCode,
+            roomName: b.roomName,
+            organizerName: b.organizerName,
+            department: b.department,
+            startTime: b.startTime,
+            endTime: b.endTime,
+            status: b.status,
+            attendeeCount: b.attendeeCount,
+          })),
         });
       } catch {
         return res.status(500).json({ error: 'Gagal menghasilkan laporan utilisasi.' });
@@ -1715,13 +2360,36 @@ async function startServer() {
     requireRole(['TENANT_ADMIN', 'REPORT_VIEWER']),
     async (req: AuthRequest, res) => {
       try {
-        const logs = await db
+        const search = typeof req.query.search === 'string' ? req.query.search.trim().toLowerCase() : '';
+        const actionFilter = typeof req.query.action === 'string' && req.query.action !== 'ALL' ? req.query.action : '';
+        const entityFilter = typeof req.query.entityType === 'string' && req.query.entityType !== 'ALL' ? req.query.entityType : '';
+
+        const allLogs = await db
           .select()
           .from(auditLogs)
           .where(eq(auditLogs.tenantId, req.tenantId!))
           .orderBy(desc(auditLogs.createdAt))
-          .limit(120);
-        return res.json({ logs });
+          .limit(300);
+
+        const logs = allLogs.filter((l) => {
+          if (actionFilter && l.action !== actionFilter) return false;
+          if (entityFilter && l.entityType !== entityFilter) return false;
+          if (search) {
+            return (
+              l.actorEmail.toLowerCase().includes(search) ||
+              l.action.toLowerCase().includes(search) ||
+              l.entityType.toLowerCase().includes(search) ||
+              l.metadataJson.toLowerCase().includes(search)
+            );
+          }
+          return true;
+        });
+
+        return res.json({
+          logs: logs.slice(0, 150),
+          availableActions: Array.from(new Set(allLogs.map((l) => l.action))).sort(),
+          availableEntities: Array.from(new Set(allLogs.map((l) => l.entityType))).sort(),
+        });
       } catch {
         return res.status(500).json({ error: 'Gagal memuat audit log.' });
       }
@@ -1825,6 +2493,79 @@ async function startServer() {
       }
     }
   );
+
+  // External Payment Gateway Webhook with HMAC Signature Verification (PRD 5.3 & 11.5)
+  app.post('/api/webhooks/payment', rateLimit(60, 60_000), async (req, res) => {
+    try {
+      const secret = process.env.PAYMENT_WEBHOOK_SECRET || '';
+      const signature = typeof req.headers['x-webhook-signature'] === 'string' ? req.headers['x-webhook-signature'] : '';
+      const rawBody = JSON.stringify(req.body || {});
+
+      if (secret) {
+        const expected = crypto.createHmac('sha256', secret).update(rawBody).digest('hex');
+        const sigBuf = Buffer.from(signature);
+        const expBuf = Buffer.from(expected);
+        if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+          return res.status(401).json({ error: 'Invalid webhook signature.' });
+        }
+      }
+
+      const eventId = typeof req.body?.eventId === 'string' ? req.body.eventId.trim() : '';
+      const invoiceNumber = typeof req.body?.invoiceNumber === 'string' ? req.body.invoiceNumber.trim() : '';
+      const eventType = typeof req.body?.eventType === 'string' ? req.body.eventType.trim() : 'invoice.paid';
+      const amountIdr = Number(req.body?.amountIdr || 0);
+
+      if (!eventId || !invoiceNumber) {
+        return res.status(400).json({ error: 'eventId dan invoiceNumber wajib disertakan.' });
+      }
+
+      const existing = await db
+        .select()
+        .from(paymentWebhookEvents)
+        .where(eq(paymentWebhookEvents.eventId, eventId))
+        .limit(1);
+      if (existing.length > 0) {
+        return res.json({ ok: true, idempotent: true });
+      }
+
+      const [inv] = await db.select().from(invoices).where(eq(invoices.invoiceNumber, invoiceNumber)).limit(1);
+      if (!inv) {
+        return res.status(404).json({ error: 'Invoice tidak ditemukan.' });
+      }
+      if (amountIdr > 0 && amountIdr !== inv.amountIdr) {
+        return res.status(400).json({ error: 'Nominal pembayaran tidak sesuai dengan tagihan invoice.' });
+      }
+
+      const now = new Date();
+      if (eventType === 'invoice.paid') {
+        await db.update(invoices).set({ status: 'PAID', paidAt: now }).where(eq(invoices.id, inv.id));
+        await db.update(tenants).set({ status: 'ACTIVE', updatedAt: now }).where(eq(tenants.id, inv.tenantId));
+      }
+
+      await db.insert(paymentWebhookEvents).values({
+        tenantId: inv.tenantId,
+        invoiceId: inv.id,
+        eventId,
+        eventType,
+        payloadJson: rawBody,
+        verified: Boolean(secret),
+      });
+
+      await writeAuditLog({
+        tenantId: inv.tenantId,
+        actorUserId: null,
+        actorEmail: 'payment-gateway@webhook',
+        action: 'PAYMENT_WEBHOOK_PROCESSED',
+        entityType: 'invoice',
+        entityId: inv.id,
+        metadata: { eventId, eventType, invoiceNumber: inv.invoiceNumber },
+      });
+
+      return res.json({ ok: true, invoiceNumber: inv.invoiceNumber, status: eventType === 'invoice.paid' ? 'PAID' : inv.status });
+    } catch {
+      return res.status(500).json({ error: 'Gagal memproses webhook pembayaran.' });
+    }
+  });
 
   // Platform Super Admin Endpoints (7.1)
   app.get('/api/platform/tenants', requireAuth, requirePlatformSuperAdmin, async (_req: AuthRequest, res) => {
@@ -1935,6 +2676,11 @@ async function startServer() {
     }
   );
 
+  // Ensure unknown /api/* routes return JSON 404 instead of falling through to SPA index.html
+  app.all('/api/*', (_req, res) => {
+    res.status(404).json({ error: 'Endpoint API tidak ditemukan.' });
+  });
+
   // =========================================================================
   // VITE / STATIC SERVING
   // =========================================================================
@@ -1951,6 +2697,59 @@ async function startServer() {
       res.sendFile(path.join(distPath, 'index.html'));
     });
   }
+
+  // Background scheduler: Auto-mark overdue CONFIRMED bookings without check-in as NO_SHOW (PRD 7.11)
+  const runAutoNoShowSweep = async () => {
+    try {
+      const now = new Date();
+      const allSettings = await db
+        .select()
+        .from(tenantSettings)
+        .where(eq(tenantSettings.autoNoshowEnabled, true));
+
+      for (const s of allSettings) {
+        const cutoff = new Date(now.getTime() - s.checkinWindowAfterMin * 60_000);
+        const candidates = await db
+          .select()
+          .from(bookings)
+          .where(
+            and(
+              eq(bookings.tenantId, s.tenantId),
+              eq(bookings.status, 'CONFIRMED'),
+              lte(bookings.startTime, cutoff)
+            )
+          );
+
+        for (const b of candidates) {
+          const [ci] = await db
+            .select({ id: bookingCheckins.id })
+            .from(bookingCheckins)
+            .where(eq(bookingCheckins.bookingId, b.id))
+            .limit(1);
+          if (ci) continue;
+
+          await db
+            .update(bookings)
+            .set({ status: 'NO_SHOW', updatedAt: now })
+            .where(eq(bookings.id, b.id));
+
+          await createNotification({
+            tenantId: s.tenantId,
+            userId: b.userId,
+            type: 'BOOKING_NOSHOW',
+            title: `Booking ${b.bookingCode} ditandai No-Show`,
+            message: `Tidak ada check-in dalam ${s.checkinWindowAfterMin} menit setelah jadwal dimulai. Slot telah dilepaskan.`,
+            relatedEntityType: 'booking',
+            relatedEntityId: b.id,
+          });
+          broadcastTenantEvent(s.tenantId, { type: 'booking:noshow', roomId: b.roomId, entityId: b.id });
+        }
+      }
+    } catch {
+      // Non-fatal background sweep error
+    }
+  };
+  setInterval(runAutoNoShowSweep, 5 * 60_000);
 
   server.listen(PORT, '0.0.0.0', () => {
     console.log(`RuangSync server listening on http://0.0.0.0:${PORT}`);

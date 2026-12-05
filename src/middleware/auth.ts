@@ -1,9 +1,8 @@
 import crypto from 'crypto';
 import type { NextFunction, Request, Response } from 'express';
-import { and, eq } from 'drizzle-orm';
-import { adminAuth } from '../lib/firebase-admin.ts';
+import { and, eq, gt, isNull } from 'drizzle-orm';
 import { db } from '../db/index.ts';
-import { roomDisplayDevices, tenants, tenantUsers, users } from '../db/schema.ts';
+import { roomDisplayDevices, sessions, tenants, tenantUsers, users } from '../db/schema.ts';
 import type { TenantRole } from '../shared/types.ts';
 
 export interface AuthRequest extends Request {
@@ -26,7 +25,7 @@ export interface AuthRequest extends Request {
   };
 }
 
-const OWNER_EMAIL = 'kingss.mane@gmail.com';
+const OWNER_EMAIL = (process.env.PLATFORM_OWNER_EMAIL || '').trim().toLowerCase();
 
 // Lightweight in-memory rate limiter for auth & display endpoints
 const rateBuckets = new Map<string, { count: number; resetAt: number }>();
@@ -54,10 +53,100 @@ export function hashDeviceToken(rawToken: string): string {
   return crypto.createHash('sha256').update(rawToken).digest('hex');
 }
 
+export function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16).toString('hex');
+  const derived = crypto.scryptSync(password, salt, 64).toString('hex');
+  return `scrypt$${salt}$${derived}`;
+}
+
+export function verifyPassword(password: string, storedHash: string): boolean {
+  if (!storedHash || !storedHash.startsWith('scrypt$')) return false;
+  const parts = storedHash.split('$');
+  if (parts.length !== 3) return false;
+  const [, salt, hexHash] = parts;
+  const derived = crypto.scryptSync(password, salt, 64);
+  const expected = Buffer.from(hexHash, 'hex');
+  if (derived.length !== expected.length) return false;
+  return crypto.timingSafeEqual(derived, expected);
+}
+
+export function hashSessionToken(rawToken: string): string {
+  return crypto.createHash('sha256').update(rawToken).digest('hex');
+}
+
+export async function createUserSession(
+  userId: number,
+  meta?: { userAgent?: string; ipAddress?: string }
+): Promise<{ token: string; expiresAt: Date }> {
+  const rawToken = `rs_${crypto.randomBytes(32).toString('hex')}`;
+  const tokenHash = hashSessionToken(rawToken);
+  const expiresAt = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000); // 7 days
+
+  await db.insert(sessions).values({
+    userId,
+    tokenHash,
+    userAgent: (meta?.userAgent || '').slice(0, 250),
+    ipAddress: (meta?.ipAddress || '').slice(0, 80),
+    expiresAt,
+  });
+
+  return { token: rawToken, expiresAt };
+}
+
+export async function verifySessionToken(rawToken: string) {
+  if (!rawToken) return null;
+  const tokenHash = hashSessionToken(rawToken);
+  const now = new Date();
+  const rows = await db
+    .select({
+      user: users,
+      sessionId: sessions.id,
+    })
+    .from(sessions)
+    .innerJoin(users, eq(sessions.userId, users.id))
+    .where(
+      and(
+        eq(sessions.tokenHash, tokenHash),
+        isNull(sessions.revokedAt),
+        gt(sessions.expiresAt, now)
+      )
+    )
+    .limit(1);
+
+  if (rows.length === 0) return null;
+  const u = rows[0].user;
+  const shouldBeSuperAdmin = Boolean(OWNER_EMAIL) && u.email.toLowerCase() === OWNER_EMAIL;
+  if (shouldBeSuperAdmin && !u.isPlatformSuperAdmin) {
+    const [updated] = await db
+      .update(users)
+      .set({ isPlatformSuperAdmin: true, updatedAt: now })
+      .where(eq(users.id, u.id))
+      .returning();
+    return updated;
+  }
+  return u;
+}
+
+export async function revokeSessionToken(rawToken: string) {
+  if (!rawToken) return;
+  const tokenHash = hashSessionToken(rawToken);
+  await db
+    .update(sessions)
+    .set({ revokedAt: new Date() })
+    .where(eq(sessions.tokenHash, tokenHash));
+}
+
+export async function revokeAllUserSessions(userId: number) {
+  await db
+    .update(sessions)
+    .set({ revokedAt: new Date() })
+    .where(and(eq(sessions.userId, userId), isNull(sessions.revokedAt)));
+}
+
 export async function getOrCreateUser(uid: string, email: string, fullName: string, avatarUrl: string) {
   try {
     const normalizedEmail = email.toLowerCase();
-    const shouldBeSuperAdmin = normalizedEmail === OWNER_EMAIL;
+    const shouldBeSuperAdmin = Boolean(OWNER_EMAIL) && normalizedEmail === OWNER_EMAIL;
 
     const existing = await db.select().from(users).where(eq(users.uid, uid)).limit(1);
     if (existing.length > 0) {
@@ -73,6 +162,23 @@ export async function getOrCreateUser(uid: string, email: string, fullName: stri
         .where(eq(users.uid, uid))
         .returning();
       return updated;
+    }
+
+    // Link pre-seeded user row by email (e.g., seeded administrator) to real Firebase UID on first login
+    const existingByEmail = await db.select().from(users).where(eq(users.email, normalizedEmail)).limit(1);
+    if (existingByEmail.length > 0) {
+      const [linked] = await db
+        .update(users)
+        .set({
+          uid,
+          fullName: fullName || existingByEmail[0].fullName,
+          avatarUrl: avatarUrl || existingByEmail[0].avatarUrl,
+          isPlatformSuperAdmin: existingByEmail[0].isPlatformSuperAdmin || shouldBeSuperAdmin,
+          updatedAt: new Date(),
+        })
+        .where(eq(users.id, existingByEmail[0].id))
+        .returning();
+      return linked;
     }
 
     const totalUsers = await db.select({ id: users.id }).from(users).limit(1);
@@ -117,12 +223,10 @@ export const requireAuth = async (req: AuthRequest, res: Response, next: NextFun
   }
 
   try {
-    const decoded = await adminAuth.verifyIdToken(token);
-    const email = decoded.email || `${decoded.uid}@user.local`;
-    const fullName = decoded.name || email.split('@')[0];
-    const avatarUrl = decoded.picture || '';
-
-    const dbUser = await getOrCreateUser(decoded.uid, email, fullName, avatarUrl);
+    const dbUser = await verifySessionToken(token);
+    if (!dbUser) {
+      return res.status(401).json({ error: 'Sesi autentikasi tidak valid atau telah berakhir.' });
+    }
     req.authUser = {
       id: dbUser.id,
       uid: dbUser.uid,

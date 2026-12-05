@@ -1,10 +1,9 @@
 import type { Server as HttpServer } from 'http';
 import { WebSocket, WebSocketServer } from 'ws';
 import { and, eq } from 'drizzle-orm';
-import { adminAuth } from '../lib/firebase-admin.ts';
 import { db } from '../db/index.ts';
-import { roomDisplayDevices, tenantUsers, users } from '../db/schema.ts';
-import { hashDeviceToken } from '../middleware/auth.ts';
+import { roomDisplayDevices, tenantUsers } from '../db/schema.ts';
+import { hashDeviceToken, verifySessionToken } from '../middleware/auth.ts';
 
 interface ClientMeta {
   kind: 'tenant' | 'display';
@@ -30,9 +29,11 @@ export function attachRealtimeServer(server: HttpServer) {
 
         if (msg.type === 'subscribe:tenant' && typeof msg.token === 'string' && typeof msg.tenantId === 'number') {
           try {
-            const decoded = await adminAuth.verifyIdToken(msg.token);
-            const [user] = await db.select().from(users).where(eq(users.uid, decoded.uid)).limit(1);
-            if (!user) return;
+            const user = await verifySessionToken(msg.token);
+            if (!user) {
+              ws.send(JSON.stringify({ type: 'error', message: 'Unauthorized WebSocket subscription' }));
+              return;
+            }
 
             let allowed = user.isPlatformSuperAdmin;
             if (!allowed) {

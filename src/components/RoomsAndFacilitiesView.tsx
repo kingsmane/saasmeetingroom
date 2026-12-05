@@ -22,6 +22,7 @@ interface RoomsAndFacilitiesViewProps {
   canManage: boolean;
   onRefresh: () => void;
   onLaunchDisplay: (token: string) => void;
+  onLaunchRoomDisplay?: (roomId: number) => void;
 }
 
 const PHOTO_PRESETS = [
@@ -42,6 +43,7 @@ export const RoomsAndFacilitiesView: React.FC<RoomsAndFacilitiesViewProps> = ({
   canManage,
   onRefresh,
   onLaunchDisplay,
+  onLaunchRoomDisplay,
 }) => {
   const [notice, setNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
 
@@ -63,6 +65,11 @@ export const RoomsAndFacilitiesView: React.FC<RoomsAndFacilitiesViewProps> = ({
 
   // Facility quick add
   const [newFacName, setNewFacName] = useState('');
+
+  // Room Category CRUD (PRD 4.1 & 7.6)
+  const [newCatName, setNewCatName] = useState('');
+  const [newCatDesc, setNewCatDesc] = useState('');
+  const [newCatApproval, setNewCatApproval] = useState(false);
 
   // Maintenance form
   const [maintRoomId, setMaintRoomId] = useState<number>(rooms[0]?.id || 0);
@@ -177,6 +184,50 @@ export const RoomsAndFacilitiesView: React.FC<RoomsAndFacilitiesViewProps> = ({
       onRefresh();
     } catch {
       // ignore
+    }
+  };
+
+  const handleAddCategory = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newCatName.trim()) return;
+    try {
+      await apiFetch('/api/room-categories', {
+        method: 'POST',
+        body: JSON.stringify({
+          name: newCatName.trim(),
+          description: newCatDesc.trim(),
+          requiresApprovalDefault: newCatApproval,
+        }),
+      });
+      setNewCatName('');
+      setNewCatDesc('');
+      setNewCatApproval(false);
+      setNotice({ kind: 'ok', text: 'Kategori ruangan berhasil ditambahkan.' });
+      onRefresh();
+    } catch (err: unknown) {
+      setNotice({ kind: 'err', text: err instanceof Error ? err.message : 'Gagal menambah kategori ruangan.' });
+    }
+  };
+
+  const handleToggleCategoryApproval = async (cat: RoomCategoryDTO) => {
+    try {
+      await apiFetch(`/api/room-categories/${cat.id}`, {
+        method: 'PUT',
+        body: JSON.stringify({ requiresApprovalDefault: !cat.requiresApprovalDefault }),
+      });
+      onRefresh();
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleDeleteCategory = async (catId: number) => {
+    try {
+      await apiFetch(`/api/room-categories/${catId}`, { method: 'DELETE' });
+      setNotice({ kind: 'ok', text: 'Kategori ruangan dihapus.' });
+      onRefresh();
+    } catch (err: unknown) {
+      setNotice({ kind: 'err', text: err instanceof Error ? err.message : 'Gagal menghapus kategori.' });
     }
   };
 
@@ -401,6 +452,96 @@ export const RoomsAndFacilitiesView: React.FC<RoomsAndFacilitiesViewProps> = ({
                 )}
               </div>
             ))}
+          </div>
+        </div>
+
+        {/* Master Kategori Ruangan (PRD 4.1 & 7.6) */}
+        <div className="rounded-xl border border-slate-200 bg-white p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-base font-bold text-slate-950">Master Kategori Ruangan</h2>
+              <p className="text-xs text-slate-500">
+                Kelompokkan ruangan (mis. Boardroom, Huddle, Auditorium) beserta aturan default approval.
+              </p>
+            </div>
+          </div>
+
+          {canManage && (
+            <form onSubmit={handleAddCategory} className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-12">
+              <input
+                type="text"
+                required
+                value={newCatName}
+                onChange={(e) => setNewCatName(e.target.value)}
+                placeholder="Nama kategori (mis. Executive)"
+                className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm sm:col-span-4"
+              />
+              <input
+                type="text"
+                value={newCatDesc}
+                onChange={(e) => setNewCatDesc(e.target.value)}
+                placeholder="Deskripsi singkat (opsional)"
+                className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm sm:col-span-4"
+              />
+              <label className="flex items-center gap-1.5 text-xs text-slate-700 sm:col-span-2 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={newCatApproval}
+                  onChange={(e) => setNewCatApproval(e.target.checked)}
+                />
+                Wajib Approval
+              </label>
+              <button
+                type="submit"
+                className="rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-800 sm:col-span-2 cursor-pointer"
+              >
+                + Kategori
+              </button>
+            </form>
+          )}
+
+          <div className="mt-4 divide-y divide-slate-100">
+            {categories.length === 0 ? (
+              <p className="py-3 text-xs text-slate-500">Belum ada kategori ruangan.</p>
+            ) : (
+              categories.map((cat) => (
+                <div key={cat.id} className="flex flex-wrap items-center justify-between gap-2 py-2.5 text-sm">
+                  <div>
+                    <span className="font-semibold text-slate-900">{cat.name}</span>
+                    {cat.description && <span className="ml-2 text-xs text-slate-500">— {cat.description}</span>}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <span
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                        cat.requiresApprovalDefault
+                          ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                          : 'bg-slate-100 text-slate-600'
+                      }`}
+                    >
+                      {cat.requiresApprovalDefault ? 'Wajib Approval' : 'Otomatis Confirmed'}
+                    </span>
+                    {canManage && (
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => handleToggleCategoryApproval(cat)}
+                          className="rounded border border-slate-300 px-2 py-0.5 text-xs font-medium text-slate-700 hover:bg-slate-50 cursor-pointer"
+                        >
+                          Ubah Approval
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteCategory(cat.id)}
+                          className="rounded border border-red-200 px-2 py-0.5 text-xs font-medium text-red-700 hover:bg-red-50 cursor-pointer"
+                        >
+                          Hapus
+                        </button>
+                      </>
+                    )}
+                  </div>
+                </div>
+              ))
+            )}
           </div>
         </div>
 
@@ -771,8 +912,108 @@ export const RoomsAndFacilitiesView: React.FC<RoomsAndFacilitiesViewProps> = ({
           Meeting Room Display (Touchscreen 16:9)
         </h1>
         <p className="mt-1 text-sm text-slate-600">
-          Pasangkan satu perangkat display dengan satu ruangan menggunakan device token terbatas. Token dapat dicabut kapan saja tanpa memengaruhi data booking.
+          Pantau status jadwal ruangan secara live dan pasangkan satu perangkat display dengan satu ruangan menggunakan device token terbatas.
         </p>
+      </div>
+
+      {/* Live Status & Jadwal Ruangan untuk Display 16:9 */}
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+        {rooms.map((r) => {
+          const activeSchedule = r.currentBooking || r.nextBooking;
+          const badgeColor =
+            r.liveState === 'OCCUPIED'
+              ? 'border-red-200 bg-red-50 text-red-700'
+              : r.liveState === 'UPCOMING'
+              ? 'border-amber-200 bg-amber-50 text-amber-700'
+              : r.liveState === 'MAINTENANCE'
+              ? 'border-slate-300 bg-slate-100 text-slate-700'
+              : 'border-emerald-200 bg-emerald-50 text-emerald-700';
+
+          return (
+            <div key={r.id} className="flex flex-col justify-between rounded-xl border border-slate-200 bg-white p-5">
+              <div>
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <p className="font-mono text-xs font-semibold text-[#1D4ED8]">{r.code}</p>
+                    <h3 className="text-base font-bold text-slate-950">{r.name}</h3>
+                    <p className="text-xs text-slate-500">
+                      {r.building}, {r.floor} · {r.capacity} orang
+                    </p>
+                  </div>
+                  <span className={`rounded-full border px-2.5 py-0.5 text-[11px] font-bold ${badgeColor}`}>
+                    {r.liveState}
+                  </span>
+                </div>
+
+                <div className="mt-3 rounded-lg bg-slate-50 p-3 text-xs">
+                  {activeSchedule ? (
+                    <>
+                      <p className="font-semibold text-slate-500">
+                        {r.currentBooking ? 'SEDANG BERLANGSUNG' : 'TERJADWAL BERIKUTNYA'}
+                      </p>
+                      <p className="mt-0.5 font-semibold text-slate-900">{activeSchedule.title}</p>
+                      <p className="mt-0.5 font-mono text-slate-600">
+                        {formatDateTimeID(activeSchedule.startTime, timezone)} · {activeSchedule.organizerName}
+                      </p>
+                    </>
+                  ) : (
+                    <p className="text-slate-500">Belum ada jadwal rapat aktif atau mendatang untuk ruangan ini.</p>
+                  )}
+                </div>
+              </div>
+
+              <div className="mt-4 flex flex-wrap justify-end gap-2">
+                {onLaunchRoomDisplay && (
+                  <button
+                    type="button"
+                    onClick={() => onLaunchRoomDisplay(r.id)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 cursor-pointer"
+                  >
+                    <Monitor className="h-3.5 w-3.5" />
+                    Buka Layar (Tanpa Pairing)
+                  </button>
+                )}
+                {canManage && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      setNotice(null);
+                      try {
+                        const res = await apiFetch<{
+                          device: { roomCode: string; roomName: string; deviceName: string };
+                          rawToken: string;
+                        }>('/api/display-devices', {
+                          method: 'POST',
+                          body: JSON.stringify({
+                            roomId: r.id,
+                            deviceName: `Panel 16:9 — ${r.code}`,
+                          }),
+                        });
+                        setNewlyPaired({
+                          roomCode: res.device.roomCode,
+                          roomName: res.device.roomName,
+                          deviceName: res.device.deviceName,
+                          rawToken: res.rawToken,
+                        });
+                        onRefresh();
+                        onLaunchDisplay(res.rawToken);
+                      } catch (err: unknown) {
+                        setNotice({
+                          kind: 'err',
+                          text: err instanceof Error ? err.message : 'Gagal membuka layar 16:9.',
+                        });
+                      }
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg bg-slate-950 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 cursor-pointer"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
+                    Pairing & Buka
+                  </button>
+                )}
+              </div>
+            </div>
+          );
+        })}
       </div>
 
       {notice && (

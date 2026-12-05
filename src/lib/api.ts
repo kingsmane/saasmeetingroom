@@ -1,4 +1,4 @@
-import { auth } from './firebase';
+const SESSION_TOKEN_KEY = 'ruangsync_session_token';
 
 let activeTenantIdMemory: number | null = null;
 
@@ -10,12 +10,29 @@ export function getActiveTenantId(): number | null {
   return activeTenantIdMemory;
 }
 
+export function getStoredSessionToken(): string | null {
+  if (typeof window === 'undefined') return null;
+  return window.localStorage.getItem(SESSION_TOKEN_KEY);
+}
+
+export function setStoredSessionToken(token: string) {
+  if (typeof window !== 'undefined') {
+    window.localStorage.setItem(SESSION_TOKEN_KEY, token);
+  }
+}
+
+export function clearStoredSessionToken() {
+  if (typeof window !== 'undefined') {
+    window.localStorage.removeItem(SESSION_TOKEN_KEY);
+  }
+}
+
 export async function getFreshIdToken(): Promise<string> {
-  const user = auth.currentUser;
-  if (!user) {
+  const token = getStoredSessionToken();
+  if (!token) {
     throw new Error('Pengguna belum masuk.');
   }
-  return user.getIdToken();
+  return token;
 }
 
 export async function apiFetch<T>(
@@ -34,6 +51,10 @@ export async function apiFetch<T>(
   }
 
   const res = await fetch(url, { ...options, headers });
+  const contentType = res.headers.get('content-type') || '';
+  if (!contentType.includes('application/json')) {
+    throw new Error(`Respons server bukan JSON (${res.status}). Pastikan server backend sudah di-restart.`);
+  }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(data.error || `Permintaan gagal (${res.status})`);

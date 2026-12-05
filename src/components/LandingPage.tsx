@@ -10,10 +10,10 @@ import {
   ShieldCheck,
   Users,
 } from 'lucide-react';
+import { AuthModal, type AuthMode } from './AuthModal';
 
 interface LandingPageProps {
-  onSignIn: () => Promise<void>;
-  signingIn: boolean;
+  onAuthenticated: () => Promise<void>;
   authError: string | null;
 }
 
@@ -21,8 +21,9 @@ const HERO_IMAGE = '/src/assets/images/hero_boardroom_workspace_1796021792379.jp
 const BOARDROOM_IMAGE = '/src/assets/images/room_executive_boardroom_1796021792946.jpg';
 const COLLAB_IMAGE = '/src/assets/images/room_collab_studio_1796021793461.jpg';
 
-export const LandingPage: React.FC<LandingPageProps> = ({ onSignIn, signingIn, authError }) => {
+export const LandingPage: React.FC<LandingPageProps> = ({ onAuthenticated, authError }) => {
   const [heroImgFailed, setHeroImgFailed] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState<AuthMode | null>(null);
 
   return (
     <div className="min-h-screen bg-[#F8FAFC] text-slate-900">
@@ -66,11 +67,10 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onSignIn, signingIn, a
 
           <button
             type="button"
-            onClick={onSignIn}
-            disabled={signingIn}
-            className="inline-flex items-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#1E40AF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D4ED8] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
+            onClick={() => setAuthModalMode('login')}
+            className="inline-flex items-center gap-2 rounded-lg bg-[#1D4ED8] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#1E40AF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D4ED8] whitespace-nowrap shrink-0 cursor-pointer"
           >
-            {signingIn ? 'Memproses...' : 'Masuk Workspace'}
+            Masuk / Daftar
           </button>
         </div>
       </header>
@@ -100,21 +100,27 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onSignIn, signingIn, a
                 </div>
               )}
 
-              <div className="mt-8 flex flex-wrap items-center gap-4">
+              <div className="mt-8 flex flex-wrap items-center gap-3">
                 <button
                   type="button"
-                  onClick={onSignIn}
-                  disabled={signingIn}
-                  className="inline-flex items-center gap-2.5 rounded-lg bg-[#1D4ED8] px-6 py-3.5 text-sm font-semibold text-white transition-colors hover:bg-[#1E40AF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D4ED8] disabled:opacity-60 whitespace-nowrap shrink-0 cursor-pointer"
+                  onClick={() => setAuthModalMode('register')}
+                  className="inline-flex items-center gap-2.5 rounded-lg bg-[#1D4ED8] px-6 py-3.5 text-sm font-semibold text-white transition-colors hover:bg-[#1E40AF] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#1D4ED8] whitespace-nowrap shrink-0 cursor-pointer"
                 >
-                  {signingIn ? 'Menghubungkan Akun Google...' : 'Mulai dengan Akun Google'}
+                  Daftarkan Perusahaan
                   <ArrowRight className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setAuthModalMode('login')}
+                  className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-5 py-3.5 text-sm font-semibold text-slate-800 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Masuk Akun
                 </button>
                 <a
                   href="#layar-display"
-                  className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-5 py-3.5 text-sm font-semibold text-slate-800 transition-colors hover:bg-slate-50 whitespace-nowrap shrink-0"
+                  className="inline-flex items-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3.5 text-sm font-medium text-slate-700 transition-colors hover:bg-slate-100 whitespace-nowrap shrink-0"
                 >
-                  Lihat Layar Display 16:9
+                  Layar 16:9
                 </a>
               </div>
 
@@ -373,8 +379,7 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onSignIn, signingIn, a
               <div className="mt-8">
                 <button
                   type="button"
-                  onClick={onSignIn}
-                  disabled={signingIn}
+                  onClick={() => setAuthModalMode('login')}
                   className="inline-flex items-center gap-2 rounded-lg bg-[#1D4ED8] px-5 py-3 text-sm font-semibold text-white transition-colors hover:bg-[#1E40AF] cursor-pointer"
                 >
                   Masuk & Buka Workspace Enterprise
@@ -423,6 +428,15 @@ export const LandingPage: React.FC<LandingPageProps> = ({ onSignIn, signingIn, a
           <span>© 2026 RuangSync</span>
         </div>
       </footer>
+
+      {authModalMode && (
+        <AuthModal
+          initialMode={authModalMode}
+          onClose={() => setAuthModalMode(null)}
+          onAuthenticated={onAuthenticated}
+          externalError={authError}
+        />
+      )}
     </div>
   );
 };

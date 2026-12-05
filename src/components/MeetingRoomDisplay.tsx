@@ -14,12 +14,14 @@ import {
   WifiOff,
   X,
 } from 'lucide-react';
-import { displayFetch, formatTimeID } from '../lib/api';
+import { apiFetch, displayFetch, formatTimeID } from '../lib/api';
 import { useRealtime } from '../lib/useRealtime';
 import type { DisplayStatePayload } from '../shared/types';
 
 interface MeetingRoomDisplayProps {
-  deviceToken: string;
+  deviceToken?: string;
+  roomId?: number;
+  tenantId?: number | null;
   onExitPreview?: () => void;
 }
 
@@ -27,6 +29,8 @@ type PanelMode = 'HOME' | 'CHECKIN' | 'BOOK' | 'SCHEDULE' | 'QR';
 
 export const MeetingRoomDisplay: React.FC<MeetingRoomDisplayProps> = ({
   deviceToken,
+  roomId,
+  tenantId,
   onExitPreview,
 }) => {
   const [data, setData] = useState<DisplayStatePayload | null>(null);
@@ -53,18 +57,20 @@ export const MeetingRoomDisplay: React.FC<MeetingRoomDisplayProps> = ({
 
   const loadState = useCallback(async () => {
     try {
-      const payload = await displayFetch<DisplayStatePayload>('/api/display/state', deviceToken);
+      const payload = deviceToken
+        ? await displayFetch<DisplayStatePayload>('/api/display/state', deviceToken)
+        : await apiFetch<DisplayStatePayload>(`/api/rooms/${roomId}/display/state`);
       setData(payload);
       setError(null);
       setRevoked(false);
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : 'Gagal terhubung ke server.';
-      if (msg.toLowerCase().includes('dicabut') || msg.toLowerCase().includes('tidak valid')) {
+      if (deviceToken && (msg.toLowerCase().includes('dicabut') || msg.toLowerCase().includes('tidak valid'))) {
         setRevoked(true);
       }
       setError(msg);
     }
-  }, [deviceToken]);
+  }, [deviceToken, roomId]);
 
   useEffect(() => {
     loadState();
@@ -96,9 +102,10 @@ export const MeetingRoomDisplay: React.FC<MeetingRoomDisplayProps> = ({
   }, [panel, resetInactivity]);
 
   const { status: wsStatus, lastSyncedAt } = useRealtime({
-    mode: 'display',
+    mode: deviceToken ? 'display' : 'tenant',
     deviceToken,
-    enabled: Boolean(deviceToken) && !revoked,
+    tenantId,
+    enabled: Boolean(deviceToken || (roomId && tenantId)) && !revoked,
     fallbackIntervalMs: 15_000,
     onEvent: (evt) => {
       if (evt.type === 'display:revoked') {
@@ -143,13 +150,15 @@ export const MeetingRoomDisplay: React.FC<MeetingRoomDisplayProps> = ({
     setBusy(true);
     setFeedback(null);
     try {
-      await displayFetch('/api/display/checkin', deviceToken, {
-        method: 'POST',
-        body: JSON.stringify({
-          bookingId: activeCheckinTarget.id,
-          pin: checkinPin.trim(),
-        }),
+      const checkinBody = JSON.stringify({
+        bookingId: activeCheckinTarget.id,
+        pin: checkinPin.trim(),
       });
+      if (deviceToken) {
+        await displayFetch('/api/display/checkin', deviceToken, { method: 'POST', body: checkinBody });
+      } else {
+        await apiFetch(`/api/rooms/${roomId}/display/checkin`, { method: 'POST', body: checkinBody });
+      }
       setFeedback({ kind: 'ok', message: `Check-in berhasil untuk ${activeCheckinTarget.bookingCode}.` });
       setCheckinPin('');
       await loadState();
@@ -173,18 +182,23 @@ export const MeetingRoomDisplay: React.FC<MeetingRoomDisplayProps> = ({
     setBusy(true);
     setFeedback(null);
     try {
-      const res = await displayFetch<{
-        booking: { bookingCode: string; status: string; checkinPin: string };
-      }>('/api/display/book', deviceToken, {
-        method: 'POST',
-        body: JSON.stringify({
-          title: bookTitle,
-          organizerName: bookName,
-          organizerEmail: bookEmail,
-          durationMinutes: bookDuration,
-          attendeeCount: bookAttendees,
-        }),
+      const bookBody = JSON.stringify({
+        title: bookTitle,
+        organizerName: bookName,
+        organizerEmail: bookEmail,
+        durationMinutes: bookDuration,
+        attendeeCount: bookAttendees,
       });
+      const res = deviceToken
+        ? await displayFetch<{ booking: { bookingCode: string; status: string; checkinPin: string } }>(
+            '/api/display/book',
+            deviceToken,
+            { method: 'POST', body: bookBody }
+          )
+        : await apiFetch<{ booking: { bookingCode: string; status: string; checkinPin: string } }>(
+            `/api/rooms/${roomId}/display/book`,
+            { method: 'POST', body: bookBody }
+          );
       const pendingNote =
         res.booking.status === 'PENDING_APPROVAL'
           ? 'Permintaan dikirim dan menunggu persetujuan Approver (belum terkonfirmasi).'
@@ -232,7 +246,7 @@ export const MeetingRoomDisplay: React.FC<MeetingRoomDisplayProps> = ({
     );
   }
 
-  if (!data) {
+  if (!data || !data.room) {
     return (
       <div className="flex min-h-screen w-full items-center justify-center bg-slate-950 p-8 text-white">
         <div className="text-center">

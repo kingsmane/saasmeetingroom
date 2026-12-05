@@ -1,10 +1,11 @@
 import React, { useState } from 'react';
 import { X } from 'lucide-react';
 import { apiFetch } from '../lib/api';
-import type { RoomDTO } from '../shared/types';
+import type { BookingSummaryDTO, RoomDTO } from '../shared/types';
 
 interface BookingModalProps {
   rooms: RoomDTO[];
+  editingBooking?: BookingSummaryDTO | null;
   initialRoomId?: number;
   initialDate?: string;
   initialStartTime?: string;
@@ -22,6 +23,7 @@ function toLocalDateStr(d: Date) {
 
 export const BookingModal: React.FC<BookingModalProps> = ({
   rooms,
+  editingBooking,
   initialRoomId,
   initialDate,
   initialStartTime,
@@ -30,26 +32,35 @@ export const BookingModal: React.FC<BookingModalProps> = ({
   onCreated,
 }) => {
   const activeRooms = rooms.filter((r) => r.status === 'ACTIVE');
-  const defaultRoomId = initialRoomId || activeRooms[0]?.id || 0;
+  const defaultRoomId = editingBooking?.roomId || initialRoomId || activeRooms[0]?.id || 0;
 
   const now = new Date();
   const nextHalfHour = new Date(Math.ceil(now.getTime() / (30 * 60_000)) * (30 * 60_000));
   const plusOneHour = new Date(nextHalfHour.getTime() + 60 * 60_000);
   const pad2 = (n: number) => String(n).padStart(2, '0');
 
+  const editStart = editingBooking ? new Date(editingBooking.startTime) : null;
+  const editEnd = editingBooking ? new Date(editingBooking.endTime) : null;
+
   const [roomId, setRoomId] = useState<number>(defaultRoomId);
-  const [date, setDate] = useState(initialDate || toLocalDateStr(nextHalfHour));
+  const [date, setDate] = useState(
+    editStart ? toLocalDateStr(editStart) : initialDate || toLocalDateStr(nextHalfHour)
+  );
   const [startClock, setStartClock] = useState(
-    initialStartTime || `${pad2(nextHalfHour.getHours())}:${pad2(nextHalfHour.getMinutes())}`
+    editStart
+      ? `${pad2(editStart.getHours())}:${pad2(editStart.getMinutes())}`
+      : initialStartTime || `${pad2(nextHalfHour.getHours())}:${pad2(nextHalfHour.getMinutes())}`
   );
   const [endClock, setEndClock] = useState(
-    initialEndTime || `${pad2(plusOneHour.getHours())}:${pad2(plusOneHour.getMinutes())}`
+    editEnd
+      ? `${pad2(editEnd.getHours())}:${pad2(editEnd.getMinutes())}`
+      : initialEndTime || `${pad2(plusOneHour.getHours())}:${pad2(plusOneHour.getMinutes())}`
   );
-  const [title, setTitle] = useState('');
-  const [description, setDescription] = useState('');
-  const [attendeeCount, setAttendeeCount] = useState(4);
+  const [title, setTitle] = useState(editingBooking?.title || '');
+  const [description, setDescription] = useState(editingBooking?.description || '');
+  const [attendeeCount, setAttendeeCount] = useState(editingBooking?.attendeeCount || 4);
   const [attendeesText, setAttendeesText] = useState('');
-  const [department, setDepartment] = useState('Product & Engineering');
+  const [department, setDepartment] = useState(editingBooking?.department || 'Product & Engineering');
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -67,8 +78,10 @@ export const BookingModal: React.FC<BookingModalProps> = ({
 
     setSubmitting(true);
     try {
-      await apiFetch('/api/bookings', {
-        method: 'POST',
+      const endpoint = editingBooking ? `/api/bookings/${editingBooking.id}` : '/api/bookings';
+      const method = editingBooking ? 'PUT' : 'POST';
+      await apiFetch(endpoint, {
+        method,
         body: JSON.stringify({
           roomId,
           title,
@@ -86,7 +99,13 @@ export const BookingModal: React.FC<BookingModalProps> = ({
       onCreated();
       onClose();
     } catch (err: unknown) {
-      setError(err instanceof Error ? err.message : 'Gagal membuat booking ruangan.');
+      setError(
+        err instanceof Error
+          ? err.message
+          : editingBooking
+          ? 'Gagal mengubah jadwal booking.'
+          : 'Gagal membuat booking ruangan.'
+      );
     } finally {
       setSubmitting(false);
     }
@@ -97,7 +116,9 @@ export const BookingModal: React.FC<BookingModalProps> = ({
       <div className="w-full max-w-xl rounded-xl border border-slate-200 bg-white shadow-xl">
         <div className="flex items-center justify-between border-b border-slate-200 px-6 py-4">
           <div>
-            <h2 className="text-lg font-bold text-slate-950">Buat Booking Ruang Rapat</h2>
+            <h2 className="text-lg font-bold text-slate-950">
+              {editingBooking ? `Ubah Jadwal (${editingBooking.bookingCode})` : 'Buat Booking Ruang Rapat'}
+            </h2>
             <p className="text-xs text-slate-500">
               Pencegahan konflik jadwal diverifikasi secara transaksional di server.
             </p>

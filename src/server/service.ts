@@ -907,7 +907,32 @@ export async function buildDisplayPayload(tenantId: number, roomId: number): Pro
 
     const confirmedOnly = dayBookings.filter((row) => row.booking.status === 'CONFIRMED');
     const currentRow = confirmedOnly.find((row) => row.booking.startTime <= now && row.booking.endTime > now) || null;
-    const nextRow = confirmedOnly.find((row) => row.booking.startTime > now) || null;
+    let nextRow = confirmedOnly.find((row) => row.booking.startTime > now) || null;
+
+    // Jika tidak ada lagi rapat hari ini, cari jadwal terkonfirmasi terdekat berikutnya (besok/mendatang)
+    if (!nextRow) {
+      const futureRows = await db
+        .select({
+          booking: bookings,
+          checkin: bookingCheckins,
+        })
+        .from(bookings)
+        .leftJoin(bookingCheckins, eq(bookingCheckins.bookingId, bookings.id))
+        .where(
+          and(
+            eq(bookings.tenantId, tenantId),
+            eq(bookings.roomId, roomId),
+            eq(bookings.status, 'CONFIRMED'),
+            gt(bookings.startTime, now)
+          )
+        )
+        .orderBy(asc(bookings.startTime))
+        .limit(1);
+      if (futureRows.length > 0) {
+        nextRow = futureRows[0];
+      }
+    }
+
     const upcomingThreshold = new Date(now.getTime() + 30 * 60_000);
     const activeMaint = activeMaints[0] || null;
 

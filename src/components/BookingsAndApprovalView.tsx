@@ -12,6 +12,7 @@ interface BookingsViewProps {
   userRole: TenantRole | 'PLATFORM_SUPER_ADMIN';
   onRefresh: () => void;
   onOpenNewBooking: (roomId?: number) => void;
+  onEditBooking?: (booking: BookingSummaryDTO) => void;
 }
 
 const STATUS_META: Record<BookingStatus, { label: string; color: string }> = {
@@ -31,6 +32,7 @@ export const BookingsAndApprovalView: React.FC<BookingsViewProps> = ({
   userRole,
   onRefresh,
   onOpenNewBooking,
+  onEditBooking,
 }) => {
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState<string>(
@@ -47,6 +49,37 @@ export const BookingsAndApprovalView: React.FC<BookingsViewProps> = ({
   // QR Check-in modal
   const [qrTarget, setQrTarget] = useState<BookingSummaryDTO | null>(null);
   const [qrUrl, setQrUrl] = useState('');
+
+  // Detail Booking modal (PRD 7.9)
+  const [detailData, setDetailData] = useState<{
+    bookingCode: string;
+    title: string;
+    description: string;
+    roomName: string;
+    roomCode: string;
+    roomFloor: string;
+    organizerName: string;
+    organizerEmail: string;
+    department: string;
+    startTime: string;
+    endTime: string;
+    status: BookingStatus;
+    attendeeCount: number;
+    attendees: string[];
+    checkinPin: string;
+    cancellationReason: string;
+    approvals: Array<{ id: number; approverName: string; decision: string; reason: string; decidedAt: string }>;
+    checkin: { checkedInByName: string; method: string; checkInAt: string; checkOutAt: string | null } | null;
+  } | null>(null);
+
+  const openDetailModal = async (bookingId: number) => {
+    try {
+      const res = await apiFetch<{ booking: NonNullable<typeof detailData> }>(`/api/bookings/${bookingId}`);
+      setDetailData(res.booking);
+    } catch (err: unknown) {
+      setNotice({ kind: 'err', text: err instanceof Error ? err.message : 'Gagal memuat detail booking.' });
+    }
+  };
 
   useEffect(() => {
     setStatusFilter(mode === 'approvals' ? 'PENDING_APPROVAL' : 'ALL');
@@ -288,6 +321,22 @@ export const BookingsAndApprovalView: React.FC<BookingsViewProps> = ({
                       </td>
                       <td className="px-4 py-3.5 text-right">
                         <div className="flex flex-wrap items-center justify-end gap-2">
+                          <button
+                            type="button"
+                            onClick={() => openDetailModal(b.id)}
+                            className="rounded-md border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap cursor-pointer"
+                          >
+                            Detail
+                          </button>
+                          {onEditBooking && (b.status === 'CONFIRMED' || b.status === 'PENDING_APPROVAL') && !b.checkedInAt && (
+                            <button
+                              type="button"
+                              onClick={() => onEditBooking(b)}
+                              className="rounded-md border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-blue-700 hover:bg-blue-100 whitespace-nowrap cursor-pointer"
+                            >
+                              Ubah
+                            </button>
+                          )}
                           {b.status === 'PENDING_APPROVAL' && canApprove && (
                             <>
                               <button
@@ -499,6 +548,113 @@ export const BookingsAndApprovalView: React.FC<BookingsViewProps> = ({
             >
               Verifikasi QR Check-in Sekarang
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* Detail Booking Modal (PRD 7.9) */}
+      {detailData && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/50 p-4">
+          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl border border-slate-200 bg-white p-6 shadow-xl">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-3">
+              <div>
+                <p className="font-mono text-xs font-semibold text-[#1D4ED8]">{detailData.bookingCode}</p>
+                <h3 className="text-lg font-bold text-slate-950">{detailData.title}</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setDetailData(null)}
+                className="rounded p-1 text-slate-500 hover:bg-slate-100 cursor-pointer"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="mt-4 space-y-3 text-sm">
+              <div className="grid grid-cols-2 gap-3 rounded-lg bg-slate-50 p-3 text-xs">
+                <div>
+                  <span className="text-slate-500">Ruangan</span>
+                  <p className="font-semibold text-slate-900">
+                    {detailData.roomName} ({detailData.roomCode})
+                  </p>
+                </div>
+                <div>
+                  <span className="text-slate-500">Status</span>
+                  <p className="font-semibold text-slate-900">
+                    {STATUS_META[detailData.status]?.label || detailData.status}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-slate-500">Waktu</span>
+                  <p className="font-mono font-semibold text-slate-900">
+                    {formatDateTimeID(detailData.startTime, timezone)} – {formatTimeID(detailData.endTime, timezone)}
+                  </p>
+                </div>
+                <div>
+                  <span className="text-slate-500">Pemesan</span>
+                  <p className="font-semibold text-slate-900">
+                    {detailData.organizerName} ({detailData.department})
+                  </p>
+                </div>
+              </div>
+
+              {detailData.description && (
+                <div>
+                  <p className="text-xs font-semibold text-slate-700">Catatan Agenda</p>
+                  <p className="mt-1 text-xs text-slate-600">{detailData.description}</p>
+                </div>
+              )}
+
+              <div>
+                <p className="text-xs font-semibold text-slate-700">
+                  Peserta ({detailData.attendeeCount} orang)
+                </p>
+                {detailData.attendees.length > 0 ? (
+                  <div className="mt-1 flex flex-wrap gap-1.5">
+                    {detailData.attendees.map((att, idx) => (
+                      <span
+                        key={idx}
+                        className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-xs text-slate-700"
+                      >
+                        {att}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <p className="mt-1 text-xs text-slate-500">Daftar email peserta tidak dicantumkan.</p>
+                )}
+              </div>
+
+              {detailData.checkin && (
+                <div className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-xs text-emerald-900">
+                  <p className="font-semibold">Kehadiran (Check-in / Check-out)</p>
+                  <p className="mt-1">
+                    Check-in oleh <strong>{detailData.checkin.checkedInByName}</strong> via {detailData.checkin.method} pada{' '}
+                    {formatDateTimeID(detailData.checkin.checkInAt, timezone)}
+                    {detailData.checkin.checkOutAt
+                      ? ` · Check-out ${formatTimeID(detailData.checkin.checkOutAt, timezone)}`
+                      : ''}
+                  </p>
+                </div>
+              )}
+
+              <div>
+                <p className="text-xs font-semibold text-slate-700">Histori Persetujuan (Approval)</p>
+                {detailData.approvals.length === 0 ? (
+                  <p className="mt-1 text-xs text-slate-500">Belum ada catatan persetujuan.</p>
+                ) : (
+                  <div className="mt-1 space-y-1.5">
+                    {detailData.approvals.map((ap) => (
+                      <div key={ap.id} className="rounded-lg border border-slate-200 px-3 py-2 text-xs">
+                        <span className="font-semibold text-slate-900">{ap.decision}</span> oleh {ap.approverName} ·{' '}
+                        <span className="font-mono text-slate-500">{formatDateTimeID(ap.decidedAt, timezone)}</span>
+                        {ap.reason && <p className="mt-0.5 text-slate-600">Alasan: {ap.reason}</p>}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         </div>
       )}
